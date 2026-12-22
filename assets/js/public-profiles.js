@@ -77,7 +77,17 @@
 
   async function initMemberConnections({client,profile,host}){
     const {data:{user}}=await client.auth.getUser();
-    if(!user || user.id===profile.id){host.innerHTML="<p class=\"connection-self-note\">Your community connections will appear here when other members connect with you.</p>";return;}
+    if(!user){host.innerHTML="<p class=\"connection-self-note\"><a href=\"membership.html\">Sign in</a> to connect with members.</p>";return;}
+    if(user.id===profile.id){
+      const {data:requests,error}=await client.from("tv_member_friendships").select("id,requester_id,created_at").eq("recipient_id",user.id).eq("status","pending").order("created_at",{ascending:false});
+      if(error){host.innerHTML="<p class=\"connection-self-note\">Friend requests could not be loaded.</p>";return;}
+      const ids=(requests||[]).map(r=>r.requester_id);
+      const {data:profiles}=ids.length?await client.from("tv_public_member_profiles").select("id,display_name,username,avatar_url").in("id",ids):{data:[]};
+      const byId=Object.fromEntries((profiles||[]).map(p=>[p.id,p]));
+      host.innerHTML=requests?.length?'<div class="connection-request-list"><strong class="connection-request-title">FRIEND REQUESTS</strong>'+requests.map(r=>{const p=byId[r.requester_id];return p?'<div class="connection-request-row"><a href="profile.html?username='+encodeURIComponent(p.username)+'">'+(p.avatar_url&&safeUrl(p.avatar_url)?'<img src="'+esc(safeUrl(p.avatar_url))+'" alt="">':'<span class="connection-request-avatar">C</span>')+'<span>'+esc(p.display_name||p.username)+' <small>@'+esc(p.username)+'</small></span></a><button type="button" data-incoming-action="accept" data-request-id="'+esc(r.id)+'">ACCEPT</button><button type="button" data-incoming-action="decline" data-request-id="'+esc(r.id)+'">DECLINE</button></div>':'').join("")+'</div>':'<p class="connection-self-note">No pending friend requests. Your connections will appear here as members connect with you.</p>';
+      host.addEventListener("click",async e=>{const button=e.target.closest("[data-incoming-action]");if(!button)return;button.disabled=true;const status=button.dataset.incomingAction==="accept"?"accepted":"declined";const {error:updateError}=await client.from("tv_member_friendships").update({status,updated_at:new Date().toISOString()}).eq("id",button.dataset.requestId).eq("recipient_id",user.id);if(updateError){button.disabled=false;return;}button.closest(".connection-request-row").remove();if(!host.querySelector(".connection-request-row"))host.innerHTML='<p class="connection-self-note">No pending friend requests. Your connections will appear here as members connect with you.</p>';});
+      return;
+    }
     const {data:subs}=await client.from("membership_subscriptions").select("id").eq("user_id",user.id).eq("site_key","tv").in("status",["active","trialing"]).limit(1);
     if(!subs?.length){host.innerHTML="<p class=\"connection-self-note\"><a href=\"membership.html\">Sign in with an active CrowRules TV membership</a> to add friends and follow members.</p>";return;}
     const [fr,fo,fc]=await Promise.all([
