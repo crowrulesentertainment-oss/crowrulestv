@@ -24,6 +24,7 @@ const root = process.env.PLAYOUT_DIR || "/tmp/crtv-playout";
 const pollMs = Number(process.env.POLL_INTERVAL_MS || 10000);
 const states = new Map();
 const uploadedSegments = new Map();
+const readinessCache = new Map();
 const channelFailures = new Map();
 let lastPreflightFingerprint = "";
 let lastPreflightAt = 0;
@@ -45,6 +46,44 @@ function sourceUrl(item) {
   }
   throw new Error(`Source type ${item.source_type} is not a supported ingest source. Use an authorized direct_media URL or live_input URL; YouTube IDs/playlists are not downloadable playout inputs.`);
 }
+
+async function reportOutput(channelId, outputType, status, message) {
+  const fingerprint = status + "|" + message;
+  const cacheKey = channelId + "|" + outputType;
+  if (readinessCache.get(cacheKey) === fingerprint) return;
+  const { error } = await supabase.from("crtv_output_readiness").upsert({
+    channel_id: channelId, output_type: outputType, readiness_status: status,
+    diagnostic_message: message, checked_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(), updated_by: null
+  }, { onConflict: "channel_id,output_type" });
+  if (error) throw error;
+  readinessCache.set(cacheKey, fingerprint);
+}
+async function reportChannelReadiness(channel, state, playlistCount) {
+  const key = youtubeKey(channel.id);
+  const youtubeAlive = !!state && !!state.rtmp && state.rtmp.exitCode === null;
+  const hlsAlive = !!state && !!state.hls && state.hls.exitCode === null;
+  const manifest = !!state && await fs.access(path.join(state.dir, "index.m3u8")).then(() => true).catch(() => false);
+  const r2Ready = !!state && !state.r2Error && !!state.lastR2Probe;
+  await reportOutput(channel.id, "youtube_live",
+    !key ? "awaiting_credentials" : youtubeAlive ? "starting" : "offline",
+    !key ? "Missing server secret YOUTUBE_STREAM_KEY_" + channel.id.toUpperCase().replace(/[^A-Z0-9]/g, "_") + ". Configure it privately in the worker environment."
+      : youtubeAlive ? "FFmpeg RTMP process is running. YouTube ingest acceptance is not independently confirmed by this process check."
+      : "YouTube RTMP process is not running. Check the channel schedule, source URL, worker logs, and stream key.");
+  await reportOutput(channel.id, "website_hls",
+    hlsAlive && manifest ? "live" : "offline",
+    hlsAlive && manifest ? "FFmpeg HLS process is running and the local manifest is present."
+      : "HLS output is not ready. Check the active playout item, FFmpeg process, and manifest generation.");
+  await reportOutput(channel.id, "cloudflare_r2",
+    r2Ready ? "live" : state?.r2Error ? "error" : "offline",
+    r2Ready ? "Public HLS manifest and media segment passed the latest R2 probe."
+      : state?.r2Error || "R2 output has not passed a public manifest and media-segment probe.");
+  await reportOutput(channel.id, "youtube_playlist",
+    playlistCount > 0 ? "ready_to_start" : "not_configured",
+    playlistCount > 0 ? playlistCount + " YouTube playlist(s) assigned. The public CrowRules TV player can embed these playlists; YouTube playlist embeds are browser playback and are not converted into RTMP/HLS by this worker."
+      : "No YouTube playlists are assigned to this channel. Add playlist IDs in Mission Control.");
+}
+
 async function record(channelId, patch, event) {
   const { error } = await supabase.from("crtv_broadcast_state").upsert({
     channel_id:channelId, worker_id:workerId, worker_version:version, heartbeat_at:new Date().toISOString(),
@@ -227,12 +266,16 @@ async function runPreflight(channels, fallbackById) {
 async function heartbeat() {
   const {data:channels,error}=await supabase.from("crtv_channels").select("id,name,is_active");
   if (error) throw error;
+  const {data:playlistRows,error:playlistError}=await supabase.from("crtv_channel_playlists").select("channel_id,playlist_id").order("sort_order");
+  if (playlistError) throw playlistError;
+  const playlistCounts = new Map();
+  for (const row of playlistRows || []) playlistCounts.set(row.channel_id, (playlistCounts.get(row.channel_id) || 0) + 1);
   const {data:fallbackRows,error:fallbackError}=await supabase.from("crtv_channel_fallbacks").select("channel_id,source_type,source_url,enabled").eq("enabled",true);
   if (fallbackError) throw fallbackError;
   const fallbackById=new Map((fallbackRows||[]).map(row=>[row.channel_id,row]));
   await runPreflight(channels||[],fallbackById);
   for (const rawChannel of channels || []) {
-    if(!rawChannel.is_active){if(states.has(rawChannel.id))await clearChannel(rawChannel.id);await record(rawChannel.id,{status:"offline",current_playout_id:null,current_title:null,stream_checked_at:new Date().toISOString(),stream_ok:false,stream_detail:"Channel disabled in Mission Control.",last_error:null});continue;}
+    if(!rawChannel.is_active){if(states.has(rawChannel.id))await clearChannel(rawChannel.id);await record(rawChannel.id,{status:"offline",current_playout_id:null,current_title:null,stream_checked_at:new Date().toISOString(),stream_ok:false,stream_detail:"Channel disabled in Mission Control.",last_error:null});await reportChannelReadiness(rawChannel,null,playlistCounts.get(rawChannel.id)||0);continue;}
     const fallback=fallbackById.get(rawChannel.id);
     const channel={...rawChannel,fallback_enabled:!!fallback,fallback_source_type:fallback?.source_type,fallback_source_id:fallback?.source_url};
     const failure=channelFailures.get(channel.id);
@@ -245,7 +288,7 @@ async function heartbeat() {
         const hlsOk=state.hls.exitCode===null, youtubeOk=state.rtmp.exitCode===null;
         const manifest=await fs.access(path.join(state.dir,"index.m3u8")).then(()=>true).catch(()=>false);
         let r2Probe=null;
-        if(hlsOk&&manifest&&!state.r2Error){try{r2Probe=await probeHls(channel.id);}catch(e){state.r2Error=e.message;}}
+        if(hlsOk&&manifest&&!state.r2Error){try{r2Probe=await probeHls(channel.id);state.lastR2Probe=r2Probe;}catch(e){state.r2Error=e.message;state.lastR2Probe=null;}}
         const ok=hlsOk && youtubeOk && manifest && !!r2Probe && !state.r2Error;
         await record(channel.id,{
           status:ok?(state.isFallback?"fallback":"on_air"):"degraded",
@@ -254,11 +297,13 @@ async function heartbeat() {
           last_error:ok?null:(state.r2Error||"One or more output processes are not healthy.")
         });
       }
+      await reportChannelReadiness(channel,state,playlistCounts.get(channel.id)||0);
     } catch (error) {
       const attempts=(channelFailures.get(channel.id)?.attempts||0)+1;
       const delay=Math.min(300000,10000*Math.pow(2,Math.min(attempts-1,5)));
       channelFailures.set(channel.id,{attempts,retryAt:Date.now()+delay});
       log("error","channel sync failed; retry backoff scheduled",{channelId:channel.id,error:error.message,attempts,retry_in_ms:delay});
+      await reportChannelReadiness(channel,null,playlistCounts.get(channel.id)||0);
       await record(channel.id,{status:"error",stream_checked_at:new Date().toISOString(),stream_ok:false,stream_detail:JSON.stringify({youtube_key_configured:!!youtubeKey(channel.id),retry_attempt:attempts,retry_in_ms:delay,error:error.message}),last_error:error.message},
         {type:"channel_error",severity:"error",message:error.message,details:{attempts,retry_in_ms:delay}});
     }
