@@ -27,6 +27,7 @@ where coalesce(playlist_id,'') <> ''
 on conflict(channel_id,playlist_id) do nothing;
 insert into public.crtv_channel_playlists(channel_id,title,playlist_id,sort_order)
 values
+('crowrules-originals','Talk Radio: Season 1','PLXptfWTKLcCu_lTbNegjLUDVSY4TUTB9e',0),
 ('crowrules-originals','Talk Radio: Season 2','PLXptfWTKLcCvlG38PUlghfql_IHqE5L6P',1),
 ('crowrules-originals','Talk Radio: Season 3','PLXptfWTKLcCtqf79j-tkFM_lysVX_9knZ',2),
 ('crowrules-originals','D&J Show','PLXptfWTKLcCtHV3QupW55wBi2-lO323fE',3)
