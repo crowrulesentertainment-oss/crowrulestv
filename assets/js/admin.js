@@ -215,12 +215,12 @@ async function loadOutputReadiness(){
  const host=$("#output-readiness");if(!host)return;
  const {data,error}=await client.from("crtv_output_readiness").select("id,channel_id,output_type,readiness_status,diagnostic_message,checked_at,updated_at").order("output_type");
  if(error){host.innerHTML='<p class="message error">Output readiness records could not be loaded: '+esc(error.message)+'</p>';return;}
- const items=data||[],labels={youtube_live:"YouTube Live",website_hls:"Website HLS",cloudflare_r2:"Cloudflare R2"};
+ const items=data||[],labels={youtube_live:"YouTube Live",website_hls:"Website HLS",cloudflare_r2:"Cloudflare R2",youtube_playlist:"YouTube Playlists"};
  const states=["not_configured","awaiting_credentials","ready_to_start","starting","live","degraded","offline","error"];
  const pretty=s=>String(s||"not_configured").replaceAll("_"," ").toUpperCase();
  host.innerHTML='<div class="output-readiness-intro"><div><b>OUTPUT READINESS & DIAGNOSTICS</b><p class="muted">Status is operator/worker reported. A saved “Live” status is not independently verified unless the worker also reports a fresh successful stream check.</p></div><span class="muted">'+items.length+' output records</span></div>'+
  channels.filter(c=>c.is_active!==false).map(ch=>{
-  const outputs=["youtube_live","website_hls","cloudflare_r2"].map(type=>{
+  const outputs=["youtube_live","website_hls","cloudflare_r2","youtube_playlist"].map(type=>{
    const x=items.find(v=>v.channel_id===ch.id&&v.output_type===type);
    const status=x?.readiness_status||"not_configured";
    const reason=x?.diagnostic_message||"No diagnostic has been reported.";
