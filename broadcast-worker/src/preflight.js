@@ -18,10 +18,12 @@ export function preflightSchedules(channels, schedules, now = new Date(), config
   }
   for (const [channelId, items] of byChannel) {
     items.sort((a,b)=>Date.parse(a.starts_at)-Date.parse(b.starts_at));
-    for (let i=1;i<items.length;i++) {
-      if (Date.parse(items[i].starts_at) < Date.parse(items[i-1].ends_at)) {
-        issues.push({severity:"error",channel_id:channelId,item_id:items[i].id,code:"schedule_overlap",message:`Overlaps "${items[i-1].title}" in the enabled schedule.`});
+    let furthest = null;
+    for (const item of items) {
+      if (furthest && Date.parse(item.starts_at) < Date.parse(furthest.ends_at)) {
+        issues.push({severity:"error",channel_id:channelId,item_id:item.id,code:"schedule_overlap",message:`Overlaps "${furthest.title}" in the enabled schedule.`});
       }
+      if (!furthest || Date.parse(item.ends_at) > Date.parse(furthest.ends_at)) furthest = item;
     }
   }
   for (const channel of channels || []) {
