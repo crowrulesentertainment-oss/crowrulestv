@@ -45,16 +45,19 @@ async function loadBroadcastStatus(){
  const target=$("#broadcast-status");if(!target)return;
  const {data,error}=await client.from("crtv_broadcast_state").select("channel_id,status,current_title,worker_id,worker_version,heartbeat_at,stream_checked_at,stream_ok,stream_detail,last_error").order("channel_id");
  if(error){target.innerHTML='<p class="message error">Broadcast telemetry tables are not ready. Apply the CrowRules TV 3.0 migration. '+esc(error.message)+'</p>';return;}
- const rows=(data||[]),byId=new Map(rows.map(x=>[x.channel_id,x]));
+ const rows=data||[],byId=new Map(rows.map(x=>[x.channel_id,x]));
  target.innerHTML=channels.map(c=>{
   const s=byId.get(c.id),age=s?.heartbeat_at?Math.max(0,Math.floor((Date.now()-new Date(s.heartbeat_at).getTime())/1000)):null;
-  const fresh=age!==null&&age<90,stream=s?.stream_ok===true?"STREAM CHECK OK":s?.stream_ok===false?"STREAM CHECK FAILED":"STREAM NOT CHECKED";
+  const fresh=age!==null&&age<90;
+  let detail={};try{detail=JSON.parse(s?.stream_detail||"{}");}catch{}
+  const yt=detail.youtube==="ffmpeg_connected"?"YouTube RTMP process running (ingest not independently confirmed)":detail.youtube||"Not started";
+  const r2=detail.r2?.manifest==="reachable"&&detail.r2?.segment==="reachable"?"Public R2 HLS verified":detail.r2_error||"Not verified";
+  const stream=s?.stream_ok===true?"OUTPUTS HEALTHY":s?.stream_ok===false?"OUTPUT ISSUE":"OUTPUTS NOT CHECKED";
   const status=!s?"NOT REGISTERED":!fresh?"STALE / OFFLINE":String(s.status||"offline").toUpperCase();
-  const tone=fresh&&["on_air","fallback"].includes(s?.status)?"status": "muted";
-  return '<article class="channel-editor"><div class="channel-editor-head"><b>CH '+esc(c.channel_number)+' · '+esc(c.name)+'</b><span class="'+tone+'">'+esc(status)+'</span></div><p class="muted">'+(s?.current_title?'Now: '+esc(s.current_title)+' · ':'')+esc(stream)+(age!==null?' · Heartbeat '+age+'s ago':' · No worker heartbeat')+(s?.worker_id?' · Worker '+esc(s.worker_id):'')+(s?.worker_version?' · v'+esc(s.worker_version):'')+'</p>'+(s?.last_error?'<p class="message error">'+esc(s.last_error)+'</p>':'')+(s?.stream_detail?'<p class="muted">'+esc(s.stream_detail)+'</p>':'')+'</article>';
+  const tone=fresh&&["on_air","fallback"].includes(s?.status)?"status":"muted";
+  return '<article class="channel-editor"><div class="channel-editor-head"><b>CH '+esc(c.channel_number)+' · '+esc(c.name)+'</b><span class="'+tone+'">'+esc(status)+'</span></div><p class="muted">'+(s?.current_title?'Now: '+esc(s.current_title)+' · ':'')+esc(stream)+(age!==null?' · Heartbeat '+age+'s ago':' · No worker heartbeat')+(s?.worker_id?' · Worker '+esc(s.worker_id):'')+(s?.worker_version?' · v'+esc(s.worker_version):'')+'</p><p class="muted">YouTube: '+esc(yt)+'<br>Website HLS / R2: '+esc(r2)+(detail.hls_url?'<br><a href="'+esc(detail.hls_url)+'" target="_blank" rel="noopener">Open public HLS manifest ↗</a>':'')+'</p>'+(s?.last_error?'<p class="message error">'+esc(s.last_error)+'</p>':'')+'</article>';
  }).join("")||'<p class="muted">No channels configured.</p>';
 }
-
 async function enter(user){
  if(!allowed(user)){await client.auth.signOut();showDashboard(false);notice("Access denied. This account is not assigned a network_admin or network_owner app_metadata role.","error");return;}
  showDashboard(true);notice("Authenticated as "+user.email+".","ok");
