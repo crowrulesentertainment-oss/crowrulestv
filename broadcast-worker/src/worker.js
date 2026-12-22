@@ -164,9 +164,14 @@ async function syncChannel(channel) {
   await launch(channel,item,false);
 }
 async function heartbeat() {
-  const {data:channels,error}=await supabase.from("crtv_channels").select("id,name,is_active,fallback_source_type,fallback_source_id,fallback_enabled").eq("is_active",true);
+  const {data:channels,error}=await supabase.from("crtv_channels").select("id,name,is_active").eq("is_active",true);
   if (error) throw error;
-  for (const channel of channels || []) {
+  const {data:fallbackRows,error:fallbackError}=await supabase.from("crtv_channel_fallbacks").select("channel_id,source_type,source_url,enabled").eq("enabled",true);
+  if (fallbackError) throw fallbackError;
+  const fallbackById=new Map((fallbackRows||[]).map(row=>[row.channel_id,row]));
+  for (const rawChannel of channels || []) {
+    const fallback=fallbackById.get(rawChannel.id);
+    const channel={...rawChannel,fallback_enabled:!!fallback,fallback_source_type:fallback?.source_type,fallback_source_id:fallback?.source_url};
     try {
       await syncChannel(channel);
       const state=states.get(channel.id);
