@@ -35,6 +35,33 @@ async function loadChannels(){
  $("#channels-list").querySelectorAll(".add-playlist").forEach(btn=>btn.addEventListener("click",()=>{const host=btn.closest(".channel-editor").querySelector("[data-playlists]");const row=document.createElement("div");row.className="playlist-row toolbar";row.style.margin="6px 0";row.innerHTML='<input data-playlist-title maxlength="120" placeholder="Collection / series title" aria-label="Playlist title" style="flex:1;min-width:150px;background:#080e14;border:1px solid var(--line);border-radius:7px;color:#fff;padding:10px"><input data-playlist-id placeholder="YouTube playlist ID" aria-label="YouTube playlist ID" style="flex:1;min-width:150px;background:#080e14;border:1px solid var(--line);border-radius:7px;color:#fff;padding:10px"><button class="btn remove-playlist" type="button" aria-label="Remove playlist">Remove</button>';host.append(row);row.querySelector(".remove-playlist").addEventListener("click",()=>row.remove());}));
  $("#channels-list").querySelectorAll(".remove-playlist").forEach(btn=>btn.addEventListener("click",()=>btn.closest(".playlist-row").remove()));
 }
+function bannerDateValue(value){if(!value)return "";const d=new Date(value);return Number.isNaN(d.getTime())?"":new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);}
+function resetHeroBannerForm(){const form=$("#hero-banner-form");if(!form)return;form.reset();$("#hero-banner-id").value="";$("#hero-banner-eyebrow").value="CROWRULES TV · FEATURED";$("#hero-banner-order").value="100";$("#hero-banner-active").checked=true;$("#hero-banner-form-status").textContent="New banner · unsaved";$("#hero-banner-save").textContent="Save hero banner";}
+async function loadHeroBanners(){
+ const host=$("#hero-banner-list");if(!host)return;
+ const {data,error}=await client.from("crtv_hero_banners").select("*").order("display_order").order("created_at");
+ if(error){host.innerHTML='<p class="message error">Hero banners could not load: '+esc(error.message)+'. Apply the hero banner manager migration and verify Data API grants.</p>';return;}
+ const rows=data||[];
+ host.innerHTML=rows.length?rows.map(b=>'<article class="channel-editor" data-hero-banner="'+esc(b.id)+'"><div class="channel-editor-head"><b>'+esc(b.title)+'</b><span class="status">'+(b.is_active?"ACTIVE":"INACTIVE")+' · ORDER '+Number(b.display_order||0)+'</span></div><div class="toolbar"><img src="'+esc(b.image_url)+'" alt="" loading="lazy" style="width:150px;height:78px;object-fit:cover;border-radius:6px;border:1px solid var(--line)"><div style="flex:1;min-width:180px"><b>'+esc(b.eyebrow||"")+'</b><p class="muted">'+esc(b.description||"")+'</p><small class="muted">'+(b.starts_at?"Starts "+new Date(b.starts_at).toLocaleString():"No start date")+' · '+(b.ends_at?"Ends "+new Date(b.ends_at).toLocaleString():"No end date")+'</small></div><button class="btn edit-hero-banner" type="button">Edit</button><button class="btn remove-hero-banner" type="button">Delete</button></div></article>').join(""):'<p class="muted">No custom homepage banners yet. Welcome and active channel slides remain enabled.</p>';
+ host.querySelectorAll(".edit-hero-banner").forEach(button=>button.addEventListener("click",()=>{const b=rows.find(x=>x.id===button.closest("[data-hero-banner]").dataset.heroBanner);if(!b)return;$("#hero-banner-id").value=b.id;$("#hero-banner-eyebrow").value=b.eyebrow||"";$("#hero-banner-title").value=b.title||"";$("#hero-banner-image").value=b.image_url||"";$("#hero-banner-description").value=b.description||"";$("#hero-banner-cta-label").value=b.cta_label||"";$("#hero-banner-cta-url").value=b.cta_url||"";$("#hero-banner-cta2-label").value=b.secondary_cta_label||"";$("#hero-banner-cta2-url").value=b.secondary_cta_url||"";$("#hero-banner-order").value=b.display_order??100;$("#hero-banner-start").value=bannerDateValue(b.starts_at);$("#hero-banner-end").value=bannerDateValue(b.ends_at);$("#hero-banner-active").checked=!!b.is_active;$("#hero-banner-form-status").textContent="Editing saved banner";$("#hero-banner-save").textContent="Update hero banner";$("#hero-banner-form").scrollIntoView({behavior:"smooth",block:"start"});}));
+ host.querySelectorAll(".remove-hero-banner").forEach(button=>button.addEventListener("click",async()=>{const id=button.closest("[data-hero-banner]").dataset.heroBanner;if(!confirm("Delete this homepage hero banner?"))return;button.disabled=true;const {error:deleteError}=await client.from("crtv_hero_banners").delete().eq("id",id);if(deleteError){notice("Hero banner could not be deleted: "+deleteError.message,"error");button.disabled=false;return;}notice("Hero banner deleted.","ok");await loadHeroBanners();}));
+}
+async function saveHeroBanner(event){
+ event.preventDefault();const button=$("#hero-banner-save");if(button.disabled)return;
+ const value=id=>$("#hero-banner-"+id).value.trim();
+ const image=value("image"),cta=value("cta-url"),cta2=value("cta2-url"),start=value("start"),end=value("end");
+ if(!/^https:\/\//i.test(image)){notice("Hero background image must use HTTPS.","error");return;}
+ if((cta&&!/^https:\/\//i.test(cta))||(cta2&&!/^https:\/\//i.test(cta2))){notice("Hero CTA links must use HTTPS.","error");return;}
+ if((value("cta-label")&&!cta)||(!value("cta-label")&&cta)||(value("cta2-label")&&!cta2)||(!value("cta2-label")&&cta2)){notice("Each CTA needs both a label and an HTTPS URL.","error");return;}
+ const starts=start?new Date(start).toISOString():null,ends=end?new Date(end).toISOString():null;
+ if(starts&&ends&&new Date(ends)<=new Date(starts)){notice("Banner end date must be after its start date.","error");return;}
+ const payload={eyebrow:value("eyebrow")||"CROWRULES TV",title:value("title"),description:value("description"),image_url:image,cta_label:value("cta-label")||null,cta_url:cta||null,secondary_cta_label:value("cta2-label")||null,secondary_cta_url:cta2||null,display_order:Number(value("order")||100),is_active:$("#hero-banner-active").checked,starts_at:starts,ends_at:ends,updated_at:new Date().toISOString()};
+ if(!payload.title){notice("A banner headline is required.","error");return;}
+ button.disabled=true;button.textContent="Saving…";
+ try{const id=value("id");const result=id?await client.from("crtv_hero_banners").update(payload).eq("id",id).select("id").maybeSingle():await client.from("crtv_hero_banners").insert(payload).select("id").maybeSingle();if(result.error)throw result.error;if(!result.data)throw new Error("No banner was saved. Refresh your admin session and retry.");notice(id?"Hero banner updated.":"Hero banner created.","ok");resetHeroBannerForm();await loadHeroBanners();}
+ catch(error){notice("Hero banner save failed: "+error.message,"error");}
+ finally{button.disabled=false;button.textContent="Save hero banner";}
+}
 async function saveChannel(event){
  const button=event.currentTarget,card=button.closest(".channel-editor"),id=card?.dataset.id;
  if(!id)return;
@@ -344,7 +371,7 @@ async function loadPerformance(){
 async function enter(user){
  if(!allowed(user)){if(broadcastRefreshTimer){clearInterval(broadcastRefreshTimer);broadcastRefreshTimer=null;}await client.auth.signOut();showDashboard(false);notice("Access denied. This account is not assigned a network_admin or network_owner app_metadata role.","error");return;}
  showDashboard(true);notice("Authenticated as "+user.email+".","ok");
- try{await loadChannels();await loadPrograms();await loadPlayout();await loadBroadcastStatus();await loadAnalytics();await loadPerformance();}catch(e){notice("Database setup required: "+e.message+". Apply supabase/schema.sql plus both CrowRules TV 3.0 migrations, then check Data API access.","error");}
+ try{await loadChannels();await loadHeroBanners();await loadPrograms();await loadPlayout();await loadBroadcastStatus();await loadAnalytics();await loadPerformance();}catch(e){notice("Database setup required: "+e.message+". Apply supabase/schema.sql plus both CrowRules TV 3.0 migrations, then check Data API access.","error");}
  if(broadcastRefreshTimer)clearInterval(broadcastRefreshTimer);
  broadcastRefreshTimer=setInterval(async()=>{if(broadcastRefreshBusy||!client)return;broadcastRefreshBusy=true;try{await loadBroadcastStatus();await loadAnalytics();await loadPerformance();}catch(e){console.warn("Mission Control refresh failed:",e.message);}finally{broadcastRefreshBusy=false;}},15000);
 }
@@ -473,7 +500,9 @@ async function init(){
  $("#login-btn").addEventListener("click",async()=>{const email=$("#email").value.trim(),password=$("#password").value;const {data,error}=await client.auth.signInWithPassword({email,password});if(error){notice(error.message,"error");return;}await enter(data.user);});
  $("#refresh-broadcast")?.addEventListener("click",loadBroadcastStatus);$("#refresh-analytics")?.addEventListener("click",loadAnalytics);$("#refresh-performance")?.addEventListener("click",loadPerformance);$("#analytics-range")?.addEventListener("change",()=>{loadAnalytics();loadPerformance();});
  bindVisualScheduleControls();
- $("#reload-btn").addEventListener("click",async()=>{try{await loadChannels();await loadPrograms();await loadPlayout();await loadBroadcastStatus();notice("Network data refreshed.","ok");}catch(e){notice(e.message,"error");}});
+ $("#hero-banner-form")?.addEventListener("submit",saveHeroBanner);
+ $("#hero-banner-reset")?.addEventListener("click",resetHeroBannerForm);
+ $("#reload-btn").addEventListener("click",async()=>{try{await loadChannels();await loadHeroBanners();await loadPrograms();await loadPlayout();await loadBroadcastStatus();notice("Network data refreshed.","ok");}catch(e){notice(e.message,"error");}});
  $("#logout-btn").addEventListener("click",async()=>{await client.auth.signOut();showDashboard(false);notice("Signed out.","ok");});
 
  $("#incident-form")?.addEventListener("submit",async e=>{e.preventDefault();const btn=$("#incident-submit");btn.disabled=true;const {data:{user}}=await client.auth.getUser();const payload={channel_id:$("#incident-channel").value||null,severity:$("#incident-severity").value,title:$("#incident-title").value.trim(),description:$("#incident-description").value.trim(),reported_by:user?.id||null};const {error}=await client.from("crtv_incidents").insert(payload);btn.disabled=false;if(error){notice("Incident report could not be created: "+error.message,"error");return;}e.currentTarget.reset();notice("Incident report created and added to the network log.","ok");await loadPerformance();});
