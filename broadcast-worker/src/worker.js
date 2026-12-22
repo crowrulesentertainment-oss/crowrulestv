@@ -51,8 +51,9 @@ async function record(channelId, patch, event) {
   });
 }
 function ffmpegArgs(input, output, hls=false) {
+  const segmentPrefix=path.basename(output);
   const args=["-hide_banner","-loglevel","warning","-re","-i",input,"-map","0:v:0?","-map","0:a:0?","-c:v","libx264","-preset",process.env.X264_PRESET || "veryfast","-tune","zerolatency","-pix_fmt","yuv420p","-g","120","-keyint_min","120","-sc_threshold","0","-c:a","aac","-b:a","128k","-ar","48000","-f",hls?"hls":"flv"];
-  if (hls) args.push("-hls_time","6","-hls_list_size","10","-hls_flags","delete_segments+append_list+independent_segments","-hls_segment_filename",path.join(output,"segment_%06d.ts"),path.join(output,"index.m3u8"));
+  if (hls) args.push("-hls_time","6","-hls_list_size","10","-hls_flags","delete_segments+append_list+independent_segments","-hls_segment_filename",path.join(output,`${segmentPrefix}_%06d.ts`),path.join(output,"index.m3u8"));
   else args.push(output);
   return args;
 }
@@ -95,7 +96,7 @@ async function launch(channel, item, isFallback=false) {
   const input=sourceUrl(item);
   const key=youtubeKey(channelId);
   if (!key) throw new Error(`Missing authorized YouTube Live key: YOUTUBE_STREAM_KEY_${channelId.toUpperCase().replace(/[^A-Z0-9]/g,"_")}`);
-  const dir=path.join(root,safe(channelId));
+  const dir=path.join(root,`${safe(channelId)}-${Date.now()}`);
   await fs.rm(dir,{recursive:true,force:true});
   await fs.mkdir(dir,{recursive:true});
   const hls=startFfmpeg(input,dir,true);
