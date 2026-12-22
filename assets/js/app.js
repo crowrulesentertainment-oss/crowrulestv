@@ -405,6 +405,38 @@
     });
     if(!missionPollTimer)missionPollTimer=setInterval(()=>{if(!missionRefreshRunning)scheduleMissionRefresh();},15000);
   }
+  let crtvViewerHeartbeatTimer=null,crtvViewerHeartbeatBusy=false,crtvViewerSession=null;
+  async function sendViewerHeartbeat(){
+    if(page!=="channel"||document.hidden||crtvViewerHeartbeatBusy||!missionClient)return;
+    const channelId=new URLSearchParams(location.search).get("id");
+    if(!channelId)return;
+    crtvViewerHeartbeatBusy=true;
+    try{
+      const now=new Date(),key="crtv-viewer-session";
+      if(!crtvViewerSession){
+        try{crtvViewerSession=JSON.parse(sessionStorage.getItem(key)||"null");}catch{}
+      }
+      if(!crtvViewerSession||crtvViewerSession.channelId!==channelId||!crtvViewerSession.sessionId){
+        crtvViewerSession={sessionId:crypto.randomUUID(),channelId,startedAt:now.toISOString()};
+        try{sessionStorage.setItem(key,JSON.stringify(crtvViewerSession));}catch{}
+      }
+      const {error}=await missionClient.from("crtv_viewer_sessions").upsert({
+        session_id:crtvViewerSession.sessionId,
+        channel_id:channelId,
+        started_at:crtvViewerSession.startedAt,
+        last_seen_at:now.toISOString()
+      },{onConflict:"session_id"});
+      if(error)console.warn("CrowRules TV viewer heartbeat was not recorded:",error.message);
+    }catch(error){console.warn("CrowRules TV viewer heartbeat failed:",error);}
+    finally{crtvViewerHeartbeatBusy=false;}
+  }
+  function startViewerHeartbeat(){
+    if(page!=="channel"||crtvViewerHeartbeatTimer)return;
+    sendViewerHeartbeat();
+    crtvViewerHeartbeatTimer=setInterval(sendViewerHeartbeat,20000);
+    document.addEventListener("visibilitychange",()=>{if(!document.hidden)sendViewerHeartbeat();});
+    window.addEventListener("pageshow",sendViewerHeartbeat);
+  }
   async function hydrateFromSupabase(){
     const cfg=window.CR_SUPABASE_CONFIG||{};
     if(!window.supabase?.createClient||!cfg.url||!cfg.anonKey)return;
@@ -456,7 +488,7 @@
     });
     document.addEventListener("change",event=>{if(event.target?.id==="epg-day-picker"){epgSelectedDate=event.target.value||localDateKey(new Date());render();}});
   }
-  hydrateFromSupabase().then(async()=>{if(page==="home"){try{await refreshHeroBanners();}catch(heroError){console.warn("Initial homepage hero refresh failed:",heroError);}}}).finally(()=>{render();startMissionRealtime();});
+  hydrateFromSupabase().then(async()=>{if(page==="home"){try{await refreshHeroBanners();}catch(heroError){console.warn("Initial homepage hero refresh failed:",heroError);}}}).finally(()=>{render();startMissionRealtime();if(page==="channel")startViewerHeartbeat();});
   window.addEventListener("focus",()=>{if(page==="home")scheduleMissionRefresh();});
   document.addEventListener("visibilitychange",()=>{if(page==="home"&&!document.hidden)scheduleMissionRefresh();});
 })();
