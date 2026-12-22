@@ -406,7 +406,48 @@ async function loadAnalytics(){
  renderAnalytics({programs:p.data||[],events:e.data||[],queue:q.data||[],states:s.data||[],viewerSessions,activeSessions,viewerSamples:viewerSamples||[],days});
  host.dataset.loaded="true";const updated=$("#analytics-updated");if(updated)updated.textContent="Updated "+new Date().toLocaleTimeString();
 }
-function exportAudienceCsv(){
+
+let tvMemberRows=[];
+function tvMemberIsActive(row,now=Date.now()){return ["active","trialing"].includes(String(row.status||"").toLowerCase())&&(!row.ends_at||new Date(row.ends_at).getTime()>now);}
+function renderTvMembers(rows,days){
+ const host=$("#tv-member-content");if(!host)return;
+ const now=Date.now(),active=rows.filter(r=>tvMemberIsActive(r,now)),rangeCutoff=now-days*86400000;
+ const recent=rows.filter(r=>new Date(r.created_at||r.started_at||0).getTime()>=rangeCutoff);
+ const statusCounts=new Map();rows.forEach(r=>{const s=String(r.status||"unknown").toLowerCase();statusCounts.set(s,(statusCounts.get(s)||0)+1);});
+ const bins=Array.from({length:days===7?7:14},(_,i)=>{const n=days===7?7:14,span=days/n,start=rangeCutoff+i*span*86400000,end=start+span*86400000;return {label:new Date(start).toLocaleDateString([],{month:"short",day:"numeric"}),count:rows.filter(r=>{const t=new Date(r.created_at||r.started_at||0).getTime();return t>=start&&t<end;}).length};});
+ const max=Math.max(1,...bins.map(x=>x.count));
+ const bars=bins.map(x=>'<span><b>'+x.count+'</b><i style="height:'+Math.max(3,x.count/max*100)+'%"></i><small>'+esc(x.label)+'</small></span>').join("");
+ const byPlan=new Map();active.forEach(r=>{const name=r.plan_name||r.plan_key||"Unassigned";byPlan.set(name,(byPlan.get(name)||0)+1);});
+ const planRows=[...byPlan].map(([name,count])=>'<tr><td>'+esc(name)+'</td><td>'+count+'</td></tr>').join("")||'<tr><td colspan="2">No active TV memberships.</td></tr>';
+ const statusOptions=['all',...new Set(rows.map(r=>String(r.status||'unknown').toLowerCase()))].map(s=>'<option value="'+esc(s)+'">'+(s==='all'?'All statuses':esc(s.toUpperCase()))+'</option>').join("");
+ host.innerHTML='<div class="tv-member-kpis"><article><small>ACTIVE TV MEMBERS</small><b>'+active.length+'</b><span>Active or trialing · not expired</span></article><article><small>ALL TV MEMBERSHIPS</small><b>'+rows.length+'</b><span>Every status · TV division only</span></article><article><small>NEW IN SELECTED PERIOD</small><b>'+recent.length+'</b><span>Created in last '+days+' days</span></article><article><small>ACTIVE SHARE</small><b>'+(rows.length?(active.length/rows.length*100).toFixed(1):'0.0')+'%</b><span>Of recorded TV memberships</span></article></div><div class="tv-member-grid"><section class="tv-member-card"><h3>TV membership growth</h3><p class="muted">New CrowRules TV memberships by day/interval, based on subscription creation date.</p><div class="tv-member-chart">'+bars+'</div></section><section class="tv-member-card"><h3>Active members by plan</h3><p class="muted">Current active/trialing TV memberships.</p><div class="tv-member-table-wrap"><table class="tv-member-table"><thead><tr><th>PLAN</th><th>ACTIVE MEMBERS</th></tr></thead><tbody>'+planRows+'</tbody></table></div><p class="muted" style="margin-top:10px">Status totals: '+[...statusCounts].map(([s,n])=>esc(s)+': '+n).join(' · ')+'</p></section></div><div class="tv-member-tools"><input id="tv-member-search" type="search" placeholder="Search name or username…" aria-label="Search TV members"><select id="tv-member-status-filter" aria-label="Filter member status">'+statusOptions+'</select><span id="tv-member-results" class="muted"></span></div><div class="tv-member-table-wrap"><table class="tv-member-table"><thead><tr><th>MEMBER</th><th>USERNAME</th><th>PLAN</th><th>STATUS</th><th>JOINED</th><th>ENDS</th></tr></thead><tbody id="tv-member-table-body"></tbody></table></div><p class="muted tv-member-foot">Member records are sourced only from membership_subscriptions where site_key = tv. Active totals include active/trialing records whose end date has not passed. This panel does not expose email addresses or podcasting membership records.</p>';
+ const search=$("#tv-member-search"),filter=$("#tv-member-status-filter"),body=$("#tv-member-table-body"),result=$("#tv-member-results");
+ const draw=()=>{const term=search.value.trim().toLowerCase(),status=filter.value;const filtered=rows.filter(r=>(status==='all'||String(r.status||'unknown').toLowerCase()===status)&&(!term||String(r.display_name||'').toLowerCase().includes(term)||String(r.username||'').toLowerCase().includes(term)));result.textContent=filtered.length+' of '+rows.length+' members';body.innerHTML=filtered.length?filtered.map(r=>'<tr><td><b>'+esc(r.display_name||'CrowRules TV member')+'</b></td><td>'+(r.username?'@'+esc(r.username):'—')+'</td><td>'+esc(r.plan_name||r.plan_key||'—')+'</td><td><span class="tv-member-status '+esc(String(r.status||'').toLowerCase())+'">'+esc(r.status||'Unknown')+'</span></td><td>'+((r.created_at||r.started_at)?new Date(r.created_at||r.started_at).toLocaleDateString():'—')+'</td><td>'+(r.ends_at?new Date(r.ends_at).toLocaleDateString():'No end date')+'</td></tr>').join(''):'<tr><td colspan="6">No matching TV members.</td></tr>';};
+ search.addEventListener('input',draw);filter.addEventListener('change',draw);draw();
+}
+async function loadTvMembers(){
+ const host=$("#tv-member-content");if(!host||!client)return;
+ host.innerHTML='<p class="muted">Loading CrowRules TV membership records…</p>';
+ const {data:subs,error}=await client.from('membership_subscriptions').select('id,user_id,plan_id,status,started_at,ends_at,created_at,site_key').eq('site_key','tv').order('created_at',{ascending:false}).limit(5000);
+ if(error){host.innerHTML='<p class="message error">TV member records could not load: '+esc(error.message)+'. Confirm the network_admin/network_owner membership read policy is enabled.</p>';return;}
+ const rows=subs||[],userIds=[...new Set(rows.map(r=>r.user_id).filter(Boolean))],planIds=[...new Set(rows.map(r=>r.plan_id).filter(Boolean))];
+ const [profilesResult,plansResult]=await Promise.all([
+  userIds.length?client.from('membership_profiles').select('id,display_name,username').in('id',userIds):Promise.resolve({data:[],error:null}),
+  planIds.length?client.from('membership_plans').select('id,plan_key,name').in('id',planIds):Promise.resolve({data:[],error:null})
+ ]);
+ const failed=profilesResult.error||plansResult.error;if(failed){host.innerHTML='<p class="message error">Member details could not load: '+esc(failed.message)+'</p>';return;}
+ const profiles=new Map((profilesResult.data||[]).map(p=>[p.id,p])),plans=new Map((plansResult.data||[]).map(p=>[p.id,p]));
+ tvMemberRows=rows.map(r=>({...r,...(profiles.get(r.user_id)||{}),...(plans.get(r.plan_id)||{})}));
+ renderTvMembers(tvMemberRows,Number($("#analytics-range")?.value)||30);
+}
+function exportTvMembersCsv(){
+ if(!tvMemberRows.length){notice('No TV member records are loaded to export.','error');return;}
+ const columns=['display_name','username','plan_name','plan_key','status','started_at','created_at','ends_at'];
+ const quote=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+ const csv=[columns.join(','),...tvMemberRows.map(r=>columns.map(k=>quote(r[k])).join(','))].join('\\r\\n');
+ const url=URL.createObjectURL(new Blob(['\\uFEFF',csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='crowrules-tv-members-'+new Date().toISOString().slice(0,10)+'.csv';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);notice('CrowRules TV member CSV exported.','ok');
+}
+\nfunction exportAudienceCsv(){
  if(!lastAudienceExport?.channels?.length){notice("Audience data is not ready to export. Refresh analytics first.","error");return;}
  const columns=["channel_number","channel","current_viewers","peak_viewers","sessions","estimated_watch_hours"];
  const quote=value=>'"'+String(value??"").replace(/"/g,'""')+'"';
@@ -469,7 +510,7 @@ function startAudienceRealtime(){
 async function enter(user){
  if(!allowed(user)){if(broadcastRefreshTimer){clearInterval(broadcastRefreshTimer);broadcastRefreshTimer=null;}await client.auth.signOut();showDashboard(false);notice("Access denied. This account is not assigned a network_admin or network_owner app_metadata role.","error");return;}
  showDashboard(true);startAudienceRealtime();notice("Authenticated as "+user.email+".","ok");
- try{await loadChannels();await loadHeroBanners();await loadPrograms();await loadPlayout();await loadBroadcastStatus();await loadAnalytics();await loadPerformance();}catch(e){notice("Database setup required: "+e.message+". Apply supabase/schema.sql plus both CrowRules TV 3.0 migrations, then check Data API access.","error");}
+ try{await loadChannels();await loadHeroBanners();await loadPrograms();await loadPlayout();await loadBroadcastStatus();await loadAnalytics();await loadPerformance();await loadTvMembers();await loadTvMembers();}catch(e){notice("Database setup required: "+e.message+". Apply supabase/schema.sql plus both CrowRules TV 3.0 migrations, then check Data API access.","error");}
  if(broadcastRefreshTimer)clearInterval(broadcastRefreshTimer);
  broadcastRefreshTimer=setInterval(async()=>{if(broadcastRefreshBusy||!client)return;broadcastRefreshBusy=true;try{await loadBroadcastStatus();await loadAnalytics();await loadPerformance();}catch(e){console.warn("Mission Control refresh failed:",e.message);}finally{broadcastRefreshBusy=false;}},15000);
 }
@@ -620,7 +661,7 @@ async function init(){
  client=window.supabase.createClient(cfg.url,cfg.anonKey);
  $("#config-note").textContent="Project configured. Authorized administrator sign-in is enabled.";
  $("#login-btn").addEventListener("click",async()=>{const email=$("#email").value.trim(),password=$("#password").value;const {data,error}=await client.auth.signInWithPassword({email,password});if(error){notice(error.message,"error");return;}await enter(data.user);});
- $("#refresh-broadcast")?.addEventListener("click",loadBroadcastStatus);$("#refresh-analytics")?.addEventListener("click",loadAnalytics);$("#export-audience-csv")?.addEventListener("click",exportAudienceCsv);$("#refresh-performance")?.addEventListener("click",loadPerformance);$("#analytics-range")?.addEventListener("change",()=>{loadAnalytics();loadPerformance();});
+ $("#refresh-broadcast")?.addEventListener("click",loadBroadcastStatus);$("#refresh-analytics")?.addEventListener("click",loadAnalytics);$("#refresh-tv-members")?.addEventListener("click",loadTvMembers);$("#export-tv-members")?.addEventListener("click",exportTvMembersCsv);$("#export-audience-csv")?.addEventListener("click",exportAudienceCsv);$("#refresh-performance")?.addEventListener("click",loadPerformance);$("#analytics-range")?.addEventListener("change",()=>{loadAnalytics();loadPerformance();loadTvMembers();});
  bindVisualScheduleControls();
  $("#hero-banner-form")?.addEventListener("submit",saveHeroBanner);
  $("#hero-banner-image-file")?.addEventListener("change",handleHeroBannerImageUpload);
