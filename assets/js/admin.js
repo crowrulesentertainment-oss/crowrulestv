@@ -274,22 +274,23 @@ function renderPerformance({samples,events,incidents,states,days}){
  const host=$("#performance-content");if(!host)return;
  const now=Date.now(),active=channels.filter(c=>c.is_active!==false);
  const byChannel=active.map(c=>{
-  const rows=(samples||[]).filter(s=>s.channel_id===c.id).sort((a,b)=>new Date(a.sampled_at)-new Date(b.sampled_at));
-  const healthy=rows.filter(s=>s.stream_ok===true&&s.heartbeat_at&&new Date(s.sampled_at)-new Date(s.heartbeat_at)<=90000&&["on_air","fallback"].includes(s.status)).length;
-  const pct=rows.length?healthy/rows.length*100:null;
+  const rows=(samples||[]).filter(s=>s.channel_id===c.id);
+  const total=rows.reduce((n,s)=>n+Number(s.sample_count||0),0);
+  const healthy=rows.reduce((n,s)=>n+Number(s.healthy_count||0),0);
+  const pct=total?healthy/total*100:null;
   const interruptions=(events||[]).filter(e=>e.channel_id===c.id&&e.event_type==="broadcast_state_changed"&&e.severity==="error").length;
-  const latest=rows.at(-1);
-  return {c,rows,healthy,pct,interruptions,latest};
+  return {c,rows,total,healthy,pct,interruptions};
  });
- const allSamples=samples||[],healthySamples=allSamples.filter(s=>s.stream_ok===true&&s.heartbeat_at&&new Date(s.sampled_at)-new Date(s.heartbeat_at)<=90000&&["on_air","fallback"].includes(s.status));
- const uptime=allSamples.length?healthySamples.length/allSamples.length*100:null;
+ const allSamples=(samples||[]).reduce((n,s)=>n+Number(s.sample_count||0),0);
+ const healthySamples=(samples||[]).reduce((n,s)=>n+Number(s.healthy_count||0),0);
+ const uptime=allSamples?healthySamples/allSamples*100:null;
  const outageEvents=(events||[]).filter(e=>e.event_type==="broadcast_state_changed"&&e.severity==="error");
  const open=(incidents||[]).filter(i=>i.status!=="resolved").length;
  const daysCount=days===7?7:days===30?14:18,span=days/daysCount;
- const bins=Array.from({length:daysCount},(_,i)=>{const start=now-days*86400000+i*span*86400000,end=start+span*86400000;const n=allSamples.filter(s=>new Date(s.sampled_at).getTime()>=start&&new Date(s.sampled_at).getTime()<end&&!(s.stream_ok===true&&s.heartbeat_at&&new Date(s.sampled_at)-new Date(s.heartbeat_at)<=90000&&["on_air","fallback"].includes(s.status))).length;return {label:new Date(start).toLocaleDateString([],{month:"short",day:"numeric"}),n};});
+ const bins=Array.from({length:daysCount},(_,i)=>{const start=now-days*86400000+i*span*86400000,end=start+span*86400000;const n=(samples||[]).filter(s=>new Date(s.sample_day).getTime()>=start&&new Date(s.sample_day).getTime()<end).reduce((sum,s)=>sum+Number(s.unhealthy_count||0),0);return {label:new Date(start).toLocaleDateString([],{month:"short",day:"numeric"}),n};});
  const max=Math.max(1,...bins.map(x=>x.n));
  const uptimeLabel=uptime===null?"—":uptime.toFixed(2)+"%";
- const table=byChannel.map(x=>'<tr><td>CH '+esc(x.c.channel_number)+' · '+esc(x.c.name)+'</td><td>'+(x.pct===null?'No history':x.pct.toFixed(2)+'%')+'</td><td><div class="reliability-track"><i style="width:'+(x.pct===null?0:x.pct)+'%"></i></div></td><td>'+x.interruptions+'</td><td>'+x.rows.length+'</td></tr>').join("");
+ const table=byChannel.map(x=>'<tr><td>CH '+esc(x.c.channel_number)+' · '+esc(x.c.name)+'</td><td>'+(x.pct===null?'No history':x.pct.toFixed(2)+'%')+'</td><td><div class="reliability-track"><i style="width:'+(x.pct===null?0:x.pct)+'%"></i></div></td><td>'+x.interruptions+'</td><td>'+x.total+'</td></tr>').join("");
  const bars=bins.map(x=>'<span><b>'+x.n+'</b><i style="height:'+Math.max(2,x.n/max*100)+'%"></i><small>'+esc(x.label)+'</small></span>').join("");
  host.innerHTML='<div class="performance-kpis"><article><small>SAMPLED NETWORK UPTIME</small><b>'+uptimeLabel+'</b><span>Healthy samples / all samples</span></article><article><small>STREAM INTERRUPTIONS</small><b>'+outageEvents.length+'</b><span>Recorded unhealthy state transitions</span></article><article><small>OPEN INCIDENTS</small><b>'+open+'</b><span>Not yet resolved</span></article><article><small>HEALTH SAMPLES</small><b>'+allSamples.length+'</b><span>Last '+days+' days · 1-minute sampling</span></article></div><div class="performance-grid"><section class="performance-card"><h3>Channel reliability</h3><p class="muted">Reliability is calculated from collected samples. A sample counts healthy only with a fresh heartbeat, an on-air/fallback state and a successful output check.</p><div class="analytics-table-wrap"><table class="performance-table"><thead><tr><th>CHANNEL</th><th>RELIABILITY</th><th>LEVEL</th><th>INTERRUPTIONS</th><th>SAMPLES</th></tr></thead><tbody>'+table+'</tbody></table></div></section><section class="performance-card"><h3>Unhealthy sample trend</h3><p class="muted">Number of unhealthy samples per interval in the selected window.</p><div class="performance-bars">'+bars+'</div></section></div><p class="muted analytics-foot">Window: last '+days+' days. Uptime is sample-based, not a claim of continuous second-by-second monitoring. No samples means reliability is not yet measurable.</p>';
  const list=$("#incident-list");if(!list)return;
@@ -300,7 +301,7 @@ async function loadPerformance(){
  const host=$("#performance-content");if(!host||!client)return;
  const days=Number($("#analytics-range")?.value)||30,cutoff=new Date(Date.now()-days*86400000).toISOString();
  const [h,e,i,s]=await Promise.all([
-  client.from("crtv_broadcast_health_samples").select("channel_id,sampled_at,status,heartbeat_at,stream_ok").gte("sampled_at",cutoff).order("sampled_at",{ascending:true}).limit(12000),
+  client.from("crtv_broadcast_health_daily").select("channel_id,sample_day,sample_count,healthy_count,unhealthy_count").gte("sample_day",cutoff.slice(0,10)).order("sample_day",{ascending:true}).limit(1000),
   client.from("crtv_broadcast_events").select("channel_id,event_type,severity,message,created_at").gte("created_at",cutoff).order("created_at",{ascending:false}).limit(2000),
   client.from("crtv_incidents").select("id,channel_id,title,description,severity,status,opened_at,updated_at,resolved_at,resolution_notes").order("opened_at",{ascending:false}).limit(500),
   client.from("crtv_broadcast_state").select("channel_id,status,heartbeat_at,stream_ok")
