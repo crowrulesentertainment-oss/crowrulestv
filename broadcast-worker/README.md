@@ -9,6 +9,7 @@ This is the private, always-on playout worker. It is not deployed to GitHub Page
 - Starts independent FFmpeg outputs for YouTube Live RTMP and HLS; scheduled direct-media files loop for the full scheduled block.
 - Publishes HLS segments and the live manifest to Cloudflare R2 using the S3-compatible API.
 - Reports worker heartbeats, channel state, output process health, and errors to `crtv_broadcast_state` / `crtv_broadcast_events`.
+- Updates per-output readiness diagnostics for YouTube Live, Website HLS, Cloudflare R2, and assigned YouTube playlists in `crtv_output_readiness`.
 - Applies per-channel exponential retry backoff after sync/launch failures (10 seconds increasing to a five-minute cap) so a broken channel does not trigger a tight restart loop. FFmpeg spawn errors are logged with output identity.
 - Mission Control shows the latest network event timeline and the latest 24-hour preflight findings.
 - Verifies the public R2 HLS manifest and a referenced segment before marking the website output healthy. The YouTube indicator confirms the FFmpeg RTMP process is running, not YouTube Studio's viewer-facing live status. Direct-media files loop during their scheduled window; live-input feeds are not looped.
@@ -63,9 +64,15 @@ The public custom domain must serve the HLS manifest and its referenced media se
 
 Create/authorize each stream in YouTube Studio > Go Live and add its stream key directly as a secret environment variable in Render. Keys are never read by browser code or written to Supabase.
 
+## YouTube playlist support
+
+Channels can have multiple YouTube playlists assigned in Mission Control. The public channel player now randomly selects one of the assigned playlists when a viewer opens a channel (unless a currently scheduled individual episode takes precedence). The playlist itself plays through YouTube’s official embedded player. Mission Control reports playlist assignment separately from RTMP/HLS outputs.
+
+Important: a YouTube playlist embed is browser playback, not an FFmpeg ingest source. This worker does not download, extract, or rebroadcast playlist videos into a YouTube Live RTMP stream or HLS output. For continuous RTMP/HLS playout, use authorized HTTPS `direct_media` or `live_input` sources for content you own or are licensed to rebroadcast. YouTube playlist embeds remain on YouTube’s player and are not represented as an independently verified broadcast output.
+
 ## Supported playout source types
 
-For safety and reliability, this first engine version accepts authorized HTTPS `direct_media` and `live_input` URLs. YouTube video IDs and playlist IDs are rejected as ingest sources; a YouTube embed/playlist is not a lawful or dependable FFmpeg playout source. Use media you own or are licensed to rebroadcast, or an authorized live contribution feed.
+The broadcast worker accepts authorized HTTPS `direct_media` and `live_input` URLs for RTMP/HLS processing. A playlist can be assigned for the public web player, but it cannot be used as a worker ingest URL.
 
 ## Deployment
 
