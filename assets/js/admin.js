@@ -9,7 +9,11 @@ const allowed=user=>["network_admin","network_owner"].includes(user?.app_metadat
 const showDashboard=on=>{$("#login-panel").classList.toggle("hidden",on);$("#dashboard").classList.toggle("hidden",!on);};
 async function loadChannels(){
  const {data,error}=await client.from("crtv_channels").select("*").order("channel_number");
- if(error)throw error;\n const {data:fallbackRows,error:fallbackError}=await client.from("crtv_channel_fallbacks").select("channel_id,source_type,source_url,enabled");\n if(fallbackError)throw fallbackError;\n const fallbackById=new Map((fallbackRows||[]).map(row=>[row.channel_id,row]));\n channels=(data||[]).map(channel=>{const fallback=fallbackById.get(channel.id);return {...channel,fallback_source_type:fallback?.source_type||"",fallback_source_id:fallback?.source_url||"",fallback_enabled:!!fallback?.enabled};});
+ if(error)throw error;
+ const {data:fallbackRows,error:fallbackError}=await client.from("crtv_channel_fallbacks").select("channel_id,source_type,source_url,enabled");
+ if(fallbackError)throw fallbackError;
+ const fallbackById=new Map((fallbackRows||[]).map(row=>[row.channel_id,row]));
+ channels=(data||[]).map(channel=>{const fallback=fallbackById.get(channel.id);return {...channel,fallback_source_type:fallback?.source_type||"",fallback_source_id:fallback?.source_url||"",fallback_enabled:!!fallback?.enabled};});
  $("#stat-channels").textContent=channels.length;
  $("#stat-playlists").textContent=channels.filter(c=>c.playlist_id).length;
  $("#program-channel").innerHTML=channels.map(c=>`<option value="${esc(c.id)}">${esc(c.channel_number)} · ${esc(c.name)}</option>`).join("");
