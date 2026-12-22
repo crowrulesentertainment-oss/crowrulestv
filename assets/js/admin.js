@@ -623,20 +623,49 @@ async function init(){
  });
  $("#program-form").addEventListener("submit",async e=>{
   e.preventDefault();
-  const form=$("#program-form"),editingId=form.dataset.editingId||"",start=new Date($("#program-start").value),end=new Date($("#program-end").value),videoId=$("#program-video").dataset.videoId,seconds=Number($("#program-runtime").dataset.seconds);
+  const form=$("#program-form"),editingId=form.dataset.editingId||"",requestedStart=new Date($("#program-start").value),videoId=$("#program-video").dataset.videoId,seconds=Number($("#program-runtime").dataset.seconds);
   if(!videoId||!seconds){notice("Fetch the actual YouTube episode runtime before publishing this guide entry.","error");return;}
-  if(!(end>start)||Math.abs((end-start)/1000-seconds)>60){notice("The end time must match the fetched episode runtime. Fetch the runtime again if the start time or episode changed.","error");return;}
-  const channelId=$("#program-channel").value;
-  let conflictQuery=client.from("crtv_programs").select("id,title").eq("channel_id",channelId).eq("is_published",true).lt("starts_at",end.toISOString()).gt("ends_at",start.toISOString());
-  if(editingId)conflictQuery=conflictQuery.neq("id",editingId);
-  const {data:conflicts,error:conflictError}=await conflictQuery.limit(5);
-  if(conflictError){notice("Could not validate schedule conflicts: "+conflictError.message,"error");return;}
-  if(conflicts?.length){notice("Schedule conflict: "+conflicts.map(x=>x.title).join(", ")+" already overlaps this channel and time. Choose another slot or remove the conflicting entry.","error");return;}
-  const payload={channel_id:channelId,title:$("#program-title").value.trim(),description:$("#program-description").value.trim(),video_id:videoId,duration_seconds:seconds,is_featured:$("#program-featured")?.checked||false,starts_at:start.toISOString(),ends_at:end.toISOString(),is_published:true};
-  const result=editingId?await client.from("crtv_programs").update(payload).eq("id",editingId):await client.from("crtv_programs").insert(payload);
-  if(result.error){notice((editingId?"Could not update schedule entry: ":"Could not add schedule entry: ")+result.error.message,"error");return;}
-  delete form.dataset.editingId;form.reset();$("#program-runtime").value="";delete $("#program-runtime").dataset.seconds;delete $("#program-video").dataset.videoId;$("#program-submit").textContent="Add schedule entry";$("#cancel-program-edit").hidden=true;$("#runtime-status").textContent="Runtime is read from the selected public YouTube video. End time is calculated from start time + runtime.";
-  notice(editingId?"Schedule entry updated.":"Schedule entry added.","ok");await loadPrograms();
+  if(Number.isNaN(requestedStart.getTime())){notice("Choose a valid requested start time.","error");return;}
+  const channelId=$("#program-channel").value,title=$("#program-title").value.trim();
+  if(!channelId||!title){notice("Choose a channel and enter a program title.","error");return;}
+  let start=requestedStart;
+  if(!editingId&&start.getTime()<Date.now())start=new Date(Math.ceil(Date.now()/60000)*60000);
+  const button=$("#program-submit");
+  if(button.disabled)return;
+  button.disabled=true;const originalLabel=button.textContent;button.textContent="Finding next available slot…";
+  try{
+   if(!editingId){
+    // Fetch every published item whose end is after the candidate start.
+    // The range loop avoids relying on Supabase's default 1,000-row limit.
+    const rows=[];let offset=0,batch;
+    do{
+     const result=await client.from("crtv_programs").select("id,title,starts_at,ends_at").eq("channel_id",channelId).eq("is_published",true).gte("ends_at",start.toISOString()).order("starts_at",{ascending:true}).range(offset,offset+999);
+     if(result.error)throw new Error("Could not inspect the existing channel schedule: "+result.error.message);
+     batch=result.data||[];rows.push(...batch);offset+=batch.length;
+    }while(batch.length===1000);
+    for(const item of rows){
+     const occupiedStart=new Date(item.starts_at).getTime(),occupiedEnd=new Date(item.ends_at).getTime();
+     if(!Number.isFinite(occupiedStart)||!Number.isFinite(occupiedEnd)||occupiedEnd<=start.getTime())continue;
+     if(occupiedStart>start.getTime())break;
+     if(occupiedStart<=start.getTime()&&occupiedEnd>start.getTime())start=new Date(occupiedEnd);
+    }
+   }
+   const end=new Date(start.getTime()+seconds*1000);
+   if(editingId){
+    let conflictQuery=client.from("crtv_programs").select("id,title,starts_at,ends_at").eq("channel_id",channelId).eq("is_published",true).lt("starts_at",end.toISOString()).gt("ends_at",start.toISOString()).neq("id",editingId);
+    const {data:conflicts,error:conflictError}=await conflictQuery.limit(5);
+    if(conflictError)throw new Error("Could not validate schedule conflicts: "+conflictError.message);
+    if(conflicts?.length)throw new Error("This edit overlaps existing programming: "+conflicts.map(x=>x.title+" ("+new Date(x.starts_at).toLocaleString()+"–"+new Date(x.ends_at).toLocaleString()+")").join("; ")+". Existing programs were not changed.");
+   }
+   const payload={channel_id:channelId,title,description:$("#program-description").value.trim(),video_id:videoId,duration_seconds:seconds,is_featured:$("#program-featured")?.checked||false,starts_at:start.toISOString(),ends_at:end.toISOString(),is_published:true};
+   const result=editingId?await client.from("crtv_programs").update(payload).eq("id",editingId):await client.from("crtv_programs").insert(payload);
+   if(result.error)throw new Error((editingId?"Could not update schedule entry: ":"Could not add schedule entry: ")+result.error.message);
+   delete form.dataset.editingId;form.reset();$("#program-runtime").value="";delete $("#program-runtime").dataset.seconds;delete $("#program-video").dataset.videoId;$("#program-submit").textContent="Add schedule entry";$("#cancel-program-edit").hidden=true;$("#runtime-status").textContent="Runtime is read from the selected public YouTube video. End time is calculated from start time + runtime.";
+   const scheduledText=start.toLocaleString()+" – "+end.toLocaleString();
+   notice(editingId?"Schedule entry updated.":"Schedule entry published in the next available slot: "+scheduledText+". Existing programs were preserved.","ok");
+   await loadPrograms();
+  }catch(error){notice(error.message,"error");}
+  finally{button.disabled=false;button.textContent=form.dataset.editingId?"Update schedule entry":originalLabel;}
  });
  $("#cancel-program-edit").addEventListener("click",()=>{const form=$("#program-form");delete form.dataset.editingId;form.reset();$("#program-runtime").value="";delete $("#program-runtime").dataset.seconds;delete $("#program-video").dataset.videoId;$("#program-submit").textContent="Add schedule entry";$("#cancel-program-edit").hidden=true;$("#runtime-status").textContent="Runtime is read from the selected public YouTube video. End time is calculated from start time + runtime.";notice("Schedule edit cancelled.","ok");});
  $("#program-video").addEventListener("input",()=>{delete $("#program-video").dataset.videoId;delete $("#program-runtime").dataset.seconds;$("#program-runtime").value="";$("#program-end").value="";$("#runtime-status").textContent="Episode changed. Fetch its actual runtime again before saving.";});
