@@ -464,7 +464,7 @@
     if(!cfg.url||!cfg.anonKey)return;
     try{
       // keepalive lets the close request finish while the browser is navigating away.
-      fetch(cfg.url.replace(/\\/$/,"")+"/rest/v1/rpc/crtv_public_close_viewer_session",{
+      fetch(cfg.url.replace(/\/$/,"")+"/rest/v1/rpc/crtv_public_close_viewer_session",{
         method:"POST",keepalive:true,
         headers:{"Content-Type":"application/json","apikey":cfg.anonKey,"Authorization":"Bearer "+cfg.anonKey},
         body:JSON.stringify({p_session_id:session.sessionId,p_channel_id:session.channelId})
