@@ -6,6 +6,9 @@ const notice=(msg,type="")=>{const n=$("#notice");n.textContent=msg;n.className=
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let client=null,channels=[],broadcastRefreshTimer=null,broadcastRefreshBusy=false;
 const channelSavedAt=new Map();
+let visualScheduleDate=new Date().toLocaleDateString("en-CA");
+let visualSchedulePrograms=[];
+
 const allowed=user=>["network_admin","network_owner"].includes(user?.app_metadata?.role);
 const showDashboard=on=>{$("#login-panel").classList.toggle("hidden",on);$("#dashboard").classList.toggle("hidden",!on);};
 async function loadChannels(){
@@ -85,6 +88,56 @@ function formatProgramRuntime(seconds){
  const h=Math.floor(value/3600),m=Math.floor((value%3600)/60),s=value%60;
  return h?h+"h "+m+"m "+String(s).padStart(2,"0")+"s":m+"m "+String(s).padStart(2,"0")+"s";
 }
+function renderVisualSchedule(programs){
+ visualSchedulePrograms=programs||[];
+ const host=$("#mc-visual-timeline");if(!host)return;
+ const picker=$("#mc-day-picker");if(picker&&!picker.value)picker.value=visualScheduleDate;
+ const start=new Date(visualScheduleDate+"T00:00:00"),end=new Date(start.getTime()+86400000),now=Date.now();
+ const fmt=t=>new Date(t).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
+ const rows=channels.filter(c=>c.is_active!==false).map(c=>{
+  const items=visualSchedulePrograms.filter(p=>p.channel_id===c.id&&new Date(p.starts_at)<end&&new Date(p.ends_at)>start);
+  const blocks=items.map(p=>{
+   const ps=new Date(p.starts_at).getTime(),pe=new Date(p.ends_at).getTime(),left=Math.max(0,(ps-start.getTime())/86400000*100),right=Math.min(100,(pe-start.getTime())/86400000*100),width=Math.max(.25,right-left);
+   const current=ps<=now&&pe>now;
+   return '<article class="mc-schedule-block '+(p.is_published?'published':'draft')+(current?' current':'')+'" draggable="true" data-drag-program="'+esc(p.id)+'" style="left:'+left+'%;width:'+width+'%" title="'+esc(p.title)+' · '+esc(fmt(ps)+' – '+fmt(pe))+'"><b>'+esc(p.title)+'</b><small>'+esc(fmt(ps)+' – '+fmt(pe))+'</small><div class="mc-block-actions"><button type="button" class="mc-publish-toggle" data-publish-id="'+esc(p.id)+'">'+(p.is_published?'Unpublish':'Publish')+'</button></div></article>';
+  }).join("");
+  return '<div class="mc-schedule-row" data-drop-channel="'+esc(c.id)+'"><div class="mc-schedule-channel"><b>'+esc(c.channel_number)+'</b><span>'+esc(c.name)+'</span></div><div class="mc-schedule-track" data-track-channel="'+esc(c.id)+'">'+blocks+'</div></div>';
+ }).join("");
+ const axis=Array.from({length:24},(_,h)=>'<span style="left:'+(h/24*100)+'%">'+(h===0?'12 AM':h<12?h+' AM':h===12?'12 PM':h-12+' PM')+'</span>').join("");
+ const count=visualSchedulePrograms.filter(p=>new Date(p.starts_at)<end&&new Date(p.ends_at)>start).length;
+ host.innerHTML='<div class="mc-schedule-meta"><b>'+esc(start.toLocaleDateString([],{weekday:"long",month:"long",day:"numeric",year:"numeric"}))+'</b><span>'+count+' schedule entries · 24 hours · 48 half-hour slots</span></div><div class="mc-schedule-scroll"><div class="mc-schedule-canvas"><div class="mc-schedule-axis"><div>CHANNEL</div><div class="mc-schedule-axis-track">'+axis+'</div></div>'+rows+'</div></div>'+(count?'':'<p class="muted">No schedule entries for this date. Choose another day or add a program above.</p>');
+ host.querySelectorAll("[data-drag-program]").forEach(block=>block.addEventListener("dragstart",e=>{e.dataTransfer.setData("text/plain",block.dataset.dragProgram);e.dataTransfer.effectAllowed="move";block.classList.add("dragging");}));
+ host.querySelectorAll("[data-drag-program]").forEach(block=>block.addEventListener("dragend",()=>block.classList.remove("dragging")));
+ host.querySelectorAll("[data-track-channel]").forEach(track=>{
+  track.addEventListener("dragover",e=>{e.preventDefault();e.dataTransfer.dropEffect="move";track.classList.add("drop-target");});
+  track.addEventListener("dragleave",()=>track.classList.remove("drop-target"));
+  track.addEventListener("drop",async e=>{
+   e.preventDefault();track.classList.remove("drop-target");
+   const id=e.dataTransfer.getData("text/plain"),p=visualSchedulePrograms.find(x=>x.id===id);if(!p)return;
+   const rect=track.getBoundingClientRect(),ratio=Math.max(0,Math.min(.9999,(e.clientX-rect.left)/rect.width));
+   const minutes=Math.round(ratio*1440/30)*30,newStart=new Date(start.getTime()+minutes*60000),duration=new Date(p.ends_at)-new Date(p.starts_at),newEnd=new Date(newStart.getTime()+duration),channelId=track.dataset.trackChannel;
+   if(newStart.getTime()===new Date(p.starts_at).getTime()&&channelId===p.channel_id)return;
+   if(newEnd.getTime()<=newStart.getTime()){notice("Invalid schedule duration. Nothing was changed.","error");return;}
+   const {data:conflicts,error:conflictError}=await client.from("crtv_programs").select("id,title").eq("channel_id",channelId).eq("is_published",true).neq("id",id).lt("starts_at",newEnd.toISOString()).gt("ends_at",newStart.toISOString()).limit(10);
+   if(conflictError){notice("Could not validate schedule conflicts: "+conflictError.message,"error");return;}
+   if(p.is_published&&conflicts?.length){notice("Move blocked: "+conflicts.map(x=>x.title).join(", ")+" already overlaps that channel and time. Choose another slot.","error");return;}
+   if(!p.is_published&&conflicts?.length){notice("Draft moved with a warning: this slot overlaps published programming ("+conflicts.map(x=>x.title).join(", ")+"). Publish remains blocked until the conflict is resolved.","error");}
+   const {error}=await client.from("crtv_programs").update({channel_id:channelId,starts_at:newStart.toISOString(),ends_at:newEnd.toISOString()}).eq("id",id);
+   if(error){notice("Could not save moved program: "+error.message,"error");return;}
+   notice("Schedule saved: "+p.title+" moved to "+(channels.find(c=>c.id===channelId)?.name||channelId)+" at "+newStart.toLocaleString()+".","ok");await loadPrograms();
+  });
+ });
+ host.querySelectorAll(".mc-publish-toggle").forEach(btn=>btn.addEventListener("click",async()=>{
+  const p=visualSchedulePrograms.find(x=>x.id===btn.dataset.publishId);if(!p)return;
+  if(!p.is_published){const {data:conflicts,error:conflictError}=await client.from("crtv_programs").select("id,title").eq("channel_id",p.channel_id).eq("is_published",true).neq("id",p.id).lt("starts_at",p.ends_at).gt("ends_at",p.starts_at).limit(10);if(conflictError){notice("Could not validate publication conflicts: "+conflictError.message,"error");return;}if(conflicts?.length){notice("Cannot publish: overlaps "+conflicts.map(x=>x.title).join(", ")+". Resolve the conflict first.","error");return;}}
+  const {error}=await client.from("crtv_programs").update({is_published:!p.is_published}).eq("id",p.id);if(error){notice("Could not update publication: "+error.message,"error");return;}notice(p.is_published?"Program unpublished from public EPG.":"Program published to public EPG.","ok");await loadPrograms();
+ }));
+}
+function bindVisualScheduleControls(){
+ const picker=$("#mc-day-picker");if(picker){picker.value=visualScheduleDate;picker.onchange=()=>{if(picker.value){visualScheduleDate=picker.value;renderVisualSchedule(visualSchedulePrograms);}};}
+ $("#mc-day-prev")?.addEventListener("click",()=>{const d=new Date(visualScheduleDate+"T00:00:00");d.setDate(d.getDate()-1);visualScheduleDate=d.toLocaleDateString("en-CA");renderVisualSchedule(visualSchedulePrograms);});
+ $("#mc-day-next")?.addEventListener("click",()=>{const d=new Date(visualScheduleDate+"T00:00:00");d.setDate(d.getDate()+1);visualScheduleDate=d.toLocaleDateString("en-CA");renderVisualSchedule(visualSchedulePrograms);});
+}
 async function loadPrograms(){
  const {data,error}=await client.from("crtv_programs").select("id,title,description,starts_at,ends_at,channel_id,is_featured,is_published,video_id,duration_seconds,crtv_channels(name,channel_number)").order("starts_at").limit(100);
  if(error){$("#program-list").innerHTML='<p class="muted">Schedule table or runtime migration is not ready. Apply supabase/schema.sql and 20261221_program_episode_runtime.sql. '+esc(error.message)+'</p>';return;}
@@ -104,6 +157,7 @@ async function loadPrograms(){
   }).join("")||'<p class="muted">No matching schedule entries.</p>';
  };
  paint();
+ renderVisualSchedule(data||[]);
  const applyProgramFilters=()=>{
   const q=(search?.value||"").trim().toLowerCase(),mode=filter?.value||"all",channel=channelFilter?.value||"all";
   list.querySelectorAll("[data-program-id]").forEach(card=>{
@@ -229,6 +283,7 @@ async function init(){
  $("#config-note").textContent="Project configured. Authorized administrator sign-in is enabled.";
  $("#login-btn").addEventListener("click",async()=>{const email=$("#email").value.trim(),password=$("#password").value;const {data,error}=await client.auth.signInWithPassword({email,password});if(error){notice(error.message,"error");return;}await enter(data.user);});
  $("#refresh-broadcast")?.addEventListener("click",loadBroadcastStatus);
+ bindVisualScheduleControls();
  $("#reload-btn").addEventListener("click",async()=>{try{await loadChannels();await loadPrograms();await loadPlayout();await loadBroadcastStatus();notice("Network data refreshed.","ok");}catch(e){notice(e.message,"error");}});
  $("#logout-btn").addEventListener("click",async()=>{await client.auth.signOut();showDashboard(false);notice("Signed out.","ok");});
 
