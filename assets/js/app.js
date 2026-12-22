@@ -150,7 +150,7 @@
         if(label)label.textContent="WELCOME TO YOUR FREE STREAMING NETWORK";if(number)number.textContent="WELCOME";
         if(copy&&!copy.querySelector(".welcome-hero-ctas")){copy.querySelector(".actions")?.remove();copy.insertAdjacentHTML("beforeend",welcome);}
       }else{
-        const c=slide.channel;if(art)art.style.backgroundImage="url("+JSON.stringify(c.art||"")+")";
+        const c=slide.channel;if(copy)copy.querySelector(".welcome-hero-ctas")?.remove();if(art)art.style.backgroundImage="url("+JSON.stringify(c.art||"")+")";
         if(title)title.textContent=c.name;if(description)description.textContent=c.description||c.genre+" programming from CrowRules TV.";
         if(label)label.textContent="THE NORTHWEST, ON YOUR SCREEN · CHANNEL "+String(c.number).padStart(3,"0")+" · "+c.genre;if(number)number.textContent=String(c.number).padStart(3,"0");
         if(copy&&!copy.querySelector(".actions"))copy.insertAdjacentHTML("beforeend","<div class=\u0022actions\u0022><a class=\u0022btn-primary\u0022 data-home-hero-watch>▶ WATCH CHANNEL</a><a class=\u0022btn-secondary\u0022 href=\u0022guide.html\u0022>▦ VIEW TV GUIDE</a></div>");
