@@ -11,6 +11,8 @@ This is the private, always-on playout worker. It is not deployed to GitHub Page
 - Reports worker heartbeats, channel state, output process health, and errors to `crtv_broadcast_state` / `crtv_broadcast_events`.
 - Verifies the public R2 HLS manifest and a referenced segment before marking the website output healthy. The YouTube indicator confirms the FFmpeg RTMP process is running, not YouTube Studio's viewer-facing live status. Direct-media files loop during their scheduled window; live-input feeds are not looped.
 - Uses a configured fallback source when no schedule item is active and fallback is enabled.
+- Direct-media assets loop for the duration of their scheduled window; live-input feeds are passed through without file looping.
+- Schedule recurrence (`repeat_rule`) is not executed yet; create explicit dated schedule entries for each playout window.
 
 ## Required Render environment variables
 
