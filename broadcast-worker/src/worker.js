@@ -190,7 +190,7 @@ async function heartbeat() {
       }
     } catch (error) {
       log("error","channel sync failed",{channelId:channel.id,error:error.message});
-      await record(channel.id,{status:"error",stream_checked_at:new Date().toISOString(),stream_ok:false,last_error:error.message},
+      await record(channel.id,{status:"error",stream_checked_at:new Date().toISOString(),stream_ok:false,stream_detail:JSON.stringify({youtube_key_configured:!!youtubeKey(channel.id),error:error.message}),last_error:error.message},
         {type:"channel_error",severity:"error",message:error.message});
     }
   }
