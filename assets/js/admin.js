@@ -60,6 +60,9 @@ async function loadBroadcastStatus(){
  const rows=data||[],byId=new Map(rows.map(x=>[x.channel_id,x]));
  const {data:preflightRows}=await client.from("crtv_broadcast_events").select("created_at,severity,message,details").eq("event_type","schedule_preflight").order("created_at",{ascending:false}).limit(1);
  const latestPreflight=preflightRows?.[0];
+ const {data:eventRows}=await client.from("crtv_broadcast_events").select("created_at,event_type,severity,message,channel_id").order("created_at",{ascending:false}).limit(12);
+ const eventHtml='<article class="channel-editor"><div class="channel-editor-head"><b>Network Incident & Event Timeline</b><span class="status">'+(eventRows?.length||0)+' RECENT EVENTS</span></div>'+
+  ((eventRows||[]).map(ev=>'<p class="muted"><b>'+esc(String(ev.severity||"info").toUpperCase())+' · '+esc(ev.event_type)+'</b> '+(ev.channel_id?' · '+esc(ev.channel_id):'<br>'+esc(ev.message)+'<br>'+esc(new Date(ev.created_at).toLocaleString())+'</p>').join('')||'<p class="muted">No network events recorded yet.</p>')+'</article>';
  let preflightHtml='<article class="channel-editor"><div class="channel-editor-head"><b>24-Hour Programming Preflight</b><span class="status">AWAITING WORKER CHECK</span></div><p class="muted">The worker publishes a preflight report after it starts and checks every five minutes.</p></article>';
  if(latestPreflight){
   const details=latestPreflight.details||{},issues=Array.isArray(details.issues)?details.issues:[];
@@ -67,7 +70,7 @@ async function loadBroadcastStatus(){
   preflightHtml='<article class="channel-editor"><div class="channel-editor-head"><b>24-Hour Programming Preflight</b><span class="'+(latestPreflight.severity==="error"?"message error":"status")+'">'+esc(label)+'</span></div><p class="muted">'+esc(latestPreflight.message)+' · Checked '+new Date(latestPreflight.created_at).toLocaleString()+' · '+esc(details.checked_items??0)+' scheduled items</p>'+
    (issues.length?'<ul>'+issues.slice(0,12).map(issue=>'<li><b>'+esc(String(issue.severity||"").toUpperCase())+' · '+esc(issue.code)+'</b> — '+esc(issue.message)+' '+(issue.channel_id?"("+esc(issue.channel_id)+")":"")+'</li>').join("")+'</ul>':'<p class="muted">No preflight issues reported.</p>')+'</article>';
  }
- target.innerHTML=preflightHtml+channels.map(c=>{
+ target.innerHTML=preflightHtml+eventHtml+channels.map(c=>{
   const s=byId.get(c.id),age=s?.heartbeat_at?Math.max(0,Math.floor((Date.now()-new Date(s.heartbeat_at).getTime())/1000)):null;
   const fresh=age!==null&&age<90;
   let detail={};try{detail=JSON.parse(s?.stream_detail||"{}");}catch{}
