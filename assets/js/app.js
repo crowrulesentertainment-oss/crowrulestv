@@ -232,16 +232,7 @@
   function startScheduledChannelPlayback(currentChannel){
     const frame=$("#crtv-channel-iframe");if(!frame)return;
     let apiPlayer=null,apiReady=false;
-    const soundButton=document.createElement("button");
-    soundButton.type="button";soundButton.className="btn-secondary";soundButton.id="crtv-enable-audio";
-    soundButton.textContent="🔊 Enable sound";
-    soundButton.setAttribute("aria-label","Enable audio for CrowRules TV playback");
-    frame.parentElement?.after(soundButton);
     const loadApi=()=>new Promise(resolve=>{if(window.YT?.Player){resolve();return;}const previous=window.onYouTubeIframeAPIReady;window.onYouTubeIframeAPIReady=()=>{if(typeof previous==="function")previous();resolve();};if(!document.querySelector('script[data-crtv-youtube-api]')){const script=document.createElement("script");script.src="https://www.youtube.com/iframe_api";script.async=true;script.dataset.crtvYoutubeApi="1";document.head.append(script);}});
-    soundButton.addEventListener("click",async()=>{
-      try{await loadApi();if(!apiPlayer){apiPlayer=new YT.Player(frame,{events:{onReady:()=>{apiReady=true;apiPlayer.unMute();apiPlayer.setVolume(100);apiPlayer.playVideo();soundButton.textContent="🔊 Sound enabled";}}});}else{apiPlayer.unMute();apiPlayer.setVolume(100);apiPlayer.playVideo();soundButton.textContent="🔊 Sound enabled";}}
-      catch(error){console.warn("CrowRules TV audio activation failed:",error);soundButton.textContent="Audio unavailable — use player controls";}
-    });
     if(frame.dataset.scheduledVideo!=="true")return;
     const items=(data.schedule||[]).filter(p=>p.channel_id===currentChannel.id&&p.video_id&&p.is_published!==false&&new Date(p.ends_at).getTime()>Date.now()).sort((a,b)=>new Date(a.starts_at)-new Date(b.starts_at));
     if(!items.length)return;let active=items.findIndex(p=>p.id===currentChannel.currentProgram?.id);
