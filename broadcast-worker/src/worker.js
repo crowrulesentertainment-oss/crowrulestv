@@ -23,6 +23,7 @@ const root = process.env.PLAYOUT_DIR || "/tmp/crtv-playout";
 const pollMs = Number(process.env.POLL_INTERVAL_MS || 10000);
 const states = new Map();
 const uploadedSegments = new Map();
+const uploadedSegments = new Map();
 let stopping = false;
 
 const log = (level, message, details={}) => console[level === "error" ? "error" : "log"](JSON.stringify({at:new Date().toISOString(),level,message,...details}));
@@ -36,7 +37,7 @@ function youtubeKey(channelId) {
 }
 function sourceUrl(item) {
   if (item.source_type === "direct_media" || item.source_type === "live_input") {
-    if (!/^https?:\/\//i.test(item.source_id)) throw new Error("Source must be an authorized HTTPS media or live-input URL.");
+    if (!/^https:\/\//i.test(item.source_id)) throw new Error("Source must be an authorized HTTPS media or live-input URL.");
     return item.source_id;
   }
   throw new Error(`Source type ${item.source_type} is not a supported ingest source. Use an authorized direct_media URL or live_input URL; YouTube IDs/playlists are not downloadable playout inputs.`);
@@ -70,11 +71,29 @@ async function uploadFile(file,key,contentType,cacheControl) {
 }
 async function publishHls(channelId, dir) {
   const names=(await fs.readdir(dir)).filter(n=>n.endsWith(".ts")).sort();
-  for (const name of names) await uploadFile(path.join(dir,name),`channels/${channelId}/${name}`,"video/mp2t","public, max-age=31536000, immutable");
+  const uploaded=uploadedSegments.get(dir)||new Set();
+  for (const name of names) {
+    if (uploaded.has(name)) continue;
+    await uploadFile(path.join(dir,name),`channels/${channelId}/${name}`,"video/mp2t","public, max-age=31536000, immutable");
+    uploaded.add(name);
+  }
+  uploadedSegments.set(dir,uploaded);
   const manifest=path.join(dir,"index.m3u8");
   try { await fs.access(manifest); } catch { return false; }
   await uploadFile(manifest,`channels/${channelId}/index.m3u8`,"application/vnd.apple.mpegurl","public, max-age=2, s-maxage=2");
   return true;
+}
+async function probeHls(channelId) {
+  const response=await fetch(publicUrl(channelId),{method:"GET",headers:{Range:"bytes=0-8191"},signal:AbortSignal.timeout(5000),cache:"no-store"});
+  if (!response.ok) throw new Error(`R2 HLS manifest probe failed: HTTP ${response.status}`);
+  const manifest=(await response.text()).slice(0,8192);
+  if (!manifest.includes("#EXTM3U")) throw new Error("R2 HLS manifest is not a valid playlist.");
+  const segment=manifest.split("\n").map(x=>x.trim()).find(x=>x.endsWith(".ts"));
+  if (!segment) throw new Error("R2 HLS playlist has no media segment yet.");
+  const segmentUrl=new URL(segment,publicUrl(channelId)).toString();
+  const segmentResponse=await fetch(segmentUrl,{method:"HEAD",signal:AbortSignal.timeout(5000),cache:"no-store"});
+  if (!segmentResponse.ok) throw new Error(`R2 HLS segment probe failed: HTTP ${segmentResponse.status}`);
+  return {manifest:"reachable",segment:"reachable"};
 }
 async function stopProcess(proc) {
   if (!proc || proc.exitCode !== null) return;
@@ -89,7 +108,8 @@ async function clearChannel(channelId) {
   await stopProcess(state.hls);
   await stopProcess(state.rtmp);
   if (state.publisher) clearInterval(state.publisher);
-  states.delete(channelId);\n  uploadedSegments.delete(state.dir);
+  states.delete(channelId);
+  uploadedSegments.delete(state.dir);\n  uploadedSegments.delete(state.dir);
 }
 async function launch(channel, item, isFallback=false) {
   const channelId=channel.id;
@@ -148,12 +168,14 @@ async function heartbeat() {
       if (state) {
         const hlsOk=state.hls.exitCode===null, youtubeOk=state.rtmp.exitCode===null;
         const manifest=await fs.access(path.join(state.dir,"index.m3u8")).then(()=>true).catch(()=>false);
-        const ok=hlsOk && youtubeOk && manifest;
+        let r2Probe=null;
+        if(hlsOk&&manifest&&!state.r2Error){try{r2Probe=await probeHls(channel.id);}catch(e){state.r2Error=e.message;}}
+        const ok=hlsOk && youtubeOk && manifest && !!r2Probe && !state.r2Error;
         await record(channel.id,{
           status:ok?(state.isFallback?"fallback":"on_air"):"degraded",
           stream_checked_at:new Date().toISOString(),stream_ok:ok,
-          stream_detail:JSON.stringify({youtube:youtubeOk?"process_running":"process_stopped",hls:manifest?"manifest_present":"waiting_for_manifest",hls_url:publicUrl(channel.id),fallback:state.isFallback}),
-          last_error:ok?null:"One or more output processes are not healthy."
+          stream_detail:JSON.stringify({youtube:youtubeOk?"ffmpeg_connected":"process_stopped",hls:manifest?"manifest_present":"waiting_for_manifest",r2:r2Probe||"not_verified",r2_error:state.r2Error,hls_url:publicUrl(channel.id),fallback:state.isFallback}),
+          last_error:ok?null:(state.r2Error||"One or more output processes are not healthy.")
         });
       }
     } catch (error) {
