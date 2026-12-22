@@ -68,3 +68,14 @@ To activate the 2.0 database fields, re-run the updated `supabase/schema.sql` in
 A real linear channel needs a continuously running playout process, media-rights checks, schedule automation, stream monitoring, and a live stream output. The website is designed to switch from playlist embeds to continuous channel stream URLs without changing the viewer experience.
 
 Brand: **CrowRules TV** · **One company. One universe.**
+
+## Free CrowRules TV membership
+
+The viewer site now includes a free CROW account experience at `membership.html`. Visitors can continue watching public channels without signing in. Members can sign up/sign in with Supabase Auth, receive the site-scoped free CROW membership, edit their member profile, save channels to My List, and see channel visits in their watch history.
+
+- Apply `supabase/migrations/20261222_crowrules_tv_membership.sql` to the shared CrowRules Supabase project if it has not already been applied.
+- The migration scopes the free plan and subscriptions to `site_key='tv'`; it does not disable or change shared plans used by other CrowRules divisions.
+- Member profile, subscription, favorites, and watch-history access is protected by Row Level Security. The enrollment RPC is executable only by authenticated users.
+- The browser uses only the existing Supabase publishable key in `assets/js/supabase-config.js`. Never expose a service-role or secret key.
+- Configure Supabase Auth's Site URL and Redirect URLs to include `https://crowrulesentertainment-oss.github.io/crowrulestv/` so email-confirmation links return to the deployed site.
+- Paid membership and checkout are intentionally not enabled for CrowRules TV yet.
