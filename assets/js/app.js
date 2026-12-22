@@ -83,11 +83,14 @@
   function updateEpgClocks(){
     const clock=$("#epg-clock");
     if(clock)clock.textContent=new Date().toLocaleString([],{weekday:"long",month:"long",day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit"});
+    let boundaryCrossed=false;
     document.querySelectorAll("[data-countdown]").forEach(node=>{
-      const target=Number(node.dataset.countdown),seconds=Math.max(0,Math.floor((target-Date.now())/1000)),h=Math.floor(seconds/3600),m=Math.floor(seconds%3600/60),s=seconds%60;
-      const value=h?String(h).padStart(2,"0")+":"+String(m).padStart(2,"0")+":"+String(s).padStart(2,"0"):String(m).padStart(2,"0")+":"+String(s).padStart(2,"0");
+      const target=Number(node.dataset.countdown),seconds=Math.max(0,Math.floor((target-Date.now())/1000)),h=Math.floor(seconds/3600),m=Math.floor(seconds%3600/60),sec=seconds%60;
+      const value=h?String(h).padStart(2,"0")+":"+String(m).padStart(2,"0")+":"+String(sec).padStart(2,"0"):String(m).padStart(2,"0")+":"+String(sec).padStart(2,"0");
       node.textContent=(node.dataset.countdownLabel||"IN")+" "+value;
+      if(seconds===0&&!node.dataset.expired){node.dataset.expired="1";boundaryCrossed=true;}
     });
+    if(boundaryCrossed&&page==="guide")render();
   }
   setInterval(updateEpgClocks,1000);
   const readStore=(key,fallback=[])=>{try{return JSON.parse(localStorage.getItem(key)||"null")||fallback;}catch{return fallback;}};
