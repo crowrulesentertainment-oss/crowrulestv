@@ -218,8 +218,7 @@
     const cfg=window.CR_SUPABASE_CONFIG||{};
     if(!window.supabase?.createClient||!cfg.url||!cfg.anonKey)return;
     try{
-      const client=window.supabase.createClient(cfg.url,cfg.anonKey);
-      missionClient=client;
+      const client=missionClient||(missionClient=window.supabase.createClient(cfg.url,cfg.anonKey));
       const {data:rows,error}=await client.from("crtv_channels").select("id,channel_number,name,genre,description,playlist_id,video_id,stream_url,artwork_url,logo_url,is_featured,is_active,sort_order").eq("is_active",true).order("sort_order").order("channel_number");
       if(error)throw error;
       if(!rows?.length)return;
