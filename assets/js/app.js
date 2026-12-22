@@ -456,7 +456,7 @@
   }
   let crtvViewerHeartbeatTimer=null,crtvViewerHeartbeatBusy=false,crtvViewerSession=null;
   async function sendViewerHeartbeat(){
-    if(page!=="channel"||document.hidden||crtvViewerHeartbeatBusy||!missionClient)return;
+    if(page!=="channel"||crtvViewerHeartbeatBusy||!missionClient)return;
     const channelId=new URLSearchParams(location.search).get("id");
     if(!channelId)return;
     crtvViewerHeartbeatBusy=true;
@@ -493,7 +493,8 @@
     if(page!=="channel"||crtvViewerHeartbeatTimer)return;
     sendViewerHeartbeat();
     crtvViewerHeartbeatTimer=setInterval(sendViewerHeartbeat,15000);
-    document.addEventListener("visibilitychange",()=>{if(!document.hidden)sendViewerHeartbeat();});
+    document.addEventListener("visibilitychange",sendViewerHeartbeat);
+    window.addEventListener("focus",sendViewerHeartbeat);
     window.addEventListener("pageshow",sendViewerHeartbeat);
   }
   async function hydrateFromSupabase(){
