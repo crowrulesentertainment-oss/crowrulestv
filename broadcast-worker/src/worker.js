@@ -164,12 +164,13 @@ async function syncChannel(channel) {
   await launch(channel,item,false);
 }
 async function heartbeat() {
-  const {data:channels,error}=await supabase.from("crtv_channels").select("id,name,is_active").eq("is_active",true);
+  const {data:channels,error}=await supabase.from("crtv_channels").select("id,name,is_active");
   if (error) throw error;
   const {data:fallbackRows,error:fallbackError}=await supabase.from("crtv_channel_fallbacks").select("channel_id,source_type,source_url,enabled").eq("enabled",true);
   if (fallbackError) throw fallbackError;
   const fallbackById=new Map((fallbackRows||[]).map(row=>[row.channel_id,row]));
   for (const rawChannel of channels || []) {
+    if(!rawChannel.is_active){if(states.has(rawChannel.id))await clearChannel(rawChannel.id);await record(rawChannel.id,{status:"offline",current_playout_id:null,current_title:null,stream_checked_at:new Date().toISOString(),stream_ok:false,stream_detail:"Channel disabled in Mission Control.",last_error:null});continue;}
     const fallback=fallbackById.get(rawChannel.id);
     const channel={...rawChannel,fallback_enabled:!!fallback,fallback_source_type:fallback?.source_type,fallback_source_id:fallback?.source_url};
     try {
@@ -184,7 +185,7 @@ async function heartbeat() {
         await record(channel.id,{
           status:ok?(state.isFallback?"fallback":"on_air"):"degraded",
           stream_checked_at:new Date().toISOString(),stream_ok:ok,
-          stream_detail:JSON.stringify({youtube:youtubeOk?"ffmpeg_connected":"process_stopped",hls:manifest?"manifest_present":"waiting_for_manifest",r2:r2Probe||"not_verified",r2_error:state.r2Error,hls_url:publicUrl(channel.id),fallback:state.isFallback}),
+          stream_detail:JSON.stringify({youtube:youtubeOk?"ffmpeg_connected":"process_stopped",youtube_key_configured:!!youtubeKey(channel.id),hls:manifest?"manifest_present":"waiting_for_manifest",r2:r2Probe||"not_verified",r2_error:state.r2Error,hls_url:publicUrl(channel.id),fallback:state.isFallback}),
           last_error:ok?null:(state.r2Error||"One or more output processes are not healthy.")
         });
       }
