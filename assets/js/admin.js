@@ -4,7 +4,7 @@ const cfg=window.CR_SUPABASE_CONFIG||{};
 const $=s=>document.querySelector(s);
 const notice=(msg,type="")=>{const n=$("#notice");n.textContent=msg;n.className="message "+type;n.classList.remove("hidden");};
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let client=null,channels=[],broadcastRefreshTimer=null,broadcastRefreshBusy=false,lastViewerCleanup=0;
+let client=null,channels=[],broadcastRefreshTimer=null,broadcastRefreshBusy=false,lastViewerCleanup=0,analyticsRequestId=0,lastAudienceExport=null;
 const channelSavedAt=new Map();
 const visualDayKey=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
 let visualScheduleDate=visualDayKey(new Date());
@@ -340,7 +340,7 @@ function renderAnalytics({programs,events,queue,states,viewerSessions=[],activeS
  const viewerMax=Math.max(1,...viewerBins.map(x=>x.peak));
  const viewerBars=viewerBins.map(x=>'<div class="analytics-bar-col"><b>'+x.peak+'</b><i style="height:'+Math.max(3,x.peak/viewerMax*100)+'%"></i><small>'+esc(x.label)+'</small></div>').join("");
  const viewerRows=channels.map(c=>{const current=activeSessions.filter(x=>x.channel_id===c.id).length;const samples=(viewerSamples||[]).filter(x=>x.channel_id===c.id);const peak=samples.length?Math.max(...samples.map(x=>Number(x.peak_viewers)||0)):null;const sessions=totalSessions.filter(x=>x.channel_id===c.id).length;const minutes=(viewerSamples||[]).filter(x=>x.channel_id===c.id).reduce((sum,x)=>sum+(Number(x.viewer_minutes)||0),0);return '<tr><td><b>CH '+esc(c.channel_number)+' · '+esc(c.name)+'</b></td><td><span class="viewer-live-count">'+current+'</span></td><td>'+(peak===null?'Collecting':peak)+'</td><td>'+sessions+'</td><td>'+((minutes/60).toFixed(1))+'h</td></tr>';}).join("");
- const audienceHtml='<section class="audience-dashboard"><div class="audience-heading"><div><span class="audience-kicker">LIVE AUDIENCE INTELLIGENCE</span><h3>Current Viewers by Channel</h3><p>Active channel-player sessions · updates every 15 seconds · inactive tabs expire after 75 seconds.</p></div><span class="audience-live-indicator"><i></i> LIVE COUNTS</span></div><div class="analytics-kpis audience-kpis"><article><small>CURRENT VIEWERS</small><b>'+currentTotal+'</b><span>Across all channels</span></article><article><small>CHANNELS WITH VIEWERS</small><b>'+currentChannels+'</b><span>Out of '+channels.length+' channels</span></article><article><small>VIEWING SESSIONS</small><b>'+totalSessions.length+'</b><span>Started in last '+days+' days</span></article><article><small>EST. WATCH TIME</small><b>'+(totalWatchMinutes/60).toFixed(1)+'h</b><span>Sampled audience-hours estimate</span></article></div><div class="analytics-grid"><section class="analytics-card"><h3>Audience by channel</h3><p class="muted">Live session counts and selected-period audience activity.</p><div class="analytics-table-wrap"><table class="analytics-table"><thead><tr><th>CHANNEL</th><th>NOW</th><th>PEAK</th><th>SESSIONS</th><th>WATCH TIME</th></tr></thead><tbody>'+viewerRows+'</tbody></table></div></section><section class="analytics-card"><h3>Concurrent viewer trend</h3><p class="muted">Highest single-channel daily peak from five-minute audience samples.</p><div class="analytics-bars">'+viewerBars+'</div></section></div><p class="muted analytics-foot">Counts represent active browser sessions with the channel player page open, not independently verified YouTube playback. One tab counts as one session. Viewer sessions are pseudonymous; no name, email, IP address or account profile is collected.</p></section>';
+ const audienceHtml='<section class="audience-dashboard"><div class="audience-heading"><div><span class="audience-kicker">LIVE AUDIENCE INTELLIGENCE</span><h3>Current Viewers by Channel</h3><p>Active channel-player sessions · realtime heartbeat updates with automatic fallback · inactive sessions expire after 75 seconds.</p></div><span class="audience-live-indicator"><i></i> LIVE COUNTS</span></div><div class="analytics-kpis audience-kpis"><article><small>CURRENT VIEWERS</small><b>'+currentTotal+'</b><span>Across all channels</span></article><article><small>CHANNELS WITH VIEWERS</small><b>'+currentChannels+'</b><span>Out of '+channels.length+' channels</span></article><article><small>VIEWING SESSIONS</small><b>'+totalSessions.length+'</b><span>Started in last '+days+' days</span></article><article><small>EST. WATCH TIME</small><b>'+(totalWatchMinutes/60).toFixed(1)+'h</b><span>Sampled audience-hours estimate</span></article></div><div class="analytics-grid"><section class="analytics-card"><h3>Audience by channel</h3><p class="muted">Live session counts and selected-period audience activity.</p><div class="analytics-table-wrap"><table class="analytics-table"><thead><tr><th>CHANNEL</th><th>NOW</th><th>PEAK</th><th>SESSIONS</th><th>WATCH TIME</th></tr></thead><tbody>'+viewerRows+'</tbody></table></div></section><section class="analytics-card"><h3>Concurrent viewer trend</h3><p class="muted">Highest single-channel daily peak from five-minute audience samples.</p><div class="analytics-bars">'+viewerBars+'</div></section></div><p class="muted analytics-foot">Counts represent active browser sessions with the channel player page open, not independently verified YouTube playback. One tab counts as one session. Viewer sessions are pseudonymous; no name, email, IP address or account profile is collected.</p></section>';
 
  const recent=(programs||[]).filter(p=>new Date(p.starts_at).getTime()>=cutoff&&new Date(p.starts_at).getTime()<=now);
  const published=recent.filter(p=>p.is_published);
@@ -353,22 +353,25 @@ function renderAnalytics({programs,events,queue,states,viewerSessions=[],activeS
  const max=Math.max(1,...dayRows.map(x=>x.count));
  const bars=dayRows.map(x=>'<div class="analytics-bar-col"><b>'+x.count+'</b><i style="height:'+Math.max(4,x.count/max*100)+'%"></i><small>'+esc(x.label)+'</small></div>').join("");
  const channelRows=channels.map(c=>{const items=published.filter(p=>p.channel_id===c.id),mins=items.reduce((n,p)=>n+Math.max(0,(Math.min(now,new Date(p.ends_at).getTime())-Math.max(cutoff,new Date(p.starts_at).getTime()))/60000),0);return '<tr><td>CH '+esc(c.channel_number)+' · '+esc(c.name)+'</td><td>'+items.length+'</td><td>'+Math.round(mins/60)+'h '+(mins%60)+'m</td></tr>';}).join("");
- host.innerHTML=audienceHtml+'<div class="analytics-kpis"><article><small>PUBLISHED PROGRAMS</small><b>'+published.length+'</b><span>Started in selected period</span></article><article><small>PROGRAMMING HOURS</small><b>'+hours.toFixed(1)+'h</b><span>Published airtime elapsed</span></article><article><small>HEALTHY LIVE CHANNELS</small><b>'+live+' / '+channels.filter(c=>c.is_active!==false).length+'</b><span>Fresh worker heartbeat</span></article><article><small>ACTIVE PLAYOUT ITEMS</small><b>'+enabled+'</b><span>Enabled and not yet ended</span></article><article><small>ERROR EVENTS</small><b>'+errorEvents+'</b><span>Latest '+events.length+' events loaded</span></article></div><div class="analytics-grid"><section class="analytics-card"><h3>Publishing activity</h3><p class="muted">Published program starts by day · '+days+' day window</p><div class="analytics-bars">'+bars+'</div></section><section class="analytics-card"><h3>Channel programming</h3><p class="muted">Published schedule entries and elapsed airtime</p><div class="analytics-table-wrap"><table class="analytics-table"><thead><tr><th>CHANNEL</th><th>PROGRAMS</th><th>AIRTIME</th></tr></thead><tbody>'+channelRows+'</tbody></table></div></section></div><p class="muted analytics-foot">Operational analytics from schedule, playout, broadcast health, and privacy-safe channel viewing sessions.</p>';
+ const eventRows=(events||[]).slice(0,10).map(e=>{const ch=channels.find(c=>c.id===e.channel_id);return '<tr><td>'+new Date(e.created_at).toLocaleString()+'</td><td>'+(ch?'CH '+esc(ch.channel_number)+' · '+esc(ch.name):'Network-wide')+'</td><td><span class="event-severity" data-severity="'+esc(e.severity||"info")+'">'+esc(String(e.severity||"info").toUpperCase())+'</span></td><td>'+esc(e.event_type||"Event")+'</td><td>'+esc(e.message||"—")+'</td></tr>';}).join("");
+ host.innerHTML=audienceHtml+'<div class="analytics-kpis"><article><small>PUBLISHED PROGRAMS</small><b>'+published.length+'</b><span>Started in selected period</span></article><article><small>PROGRAMMING HOURS</small><b>'+hours.toFixed(1)+'h</b><span>Published airtime elapsed</span></article><article><small>HEALTHY LIVE CHANNELS</small><b>'+live+' / '+channels.filter(c=>c.is_active!==false).length+'</b><span>Fresh worker heartbeat</span></article><article><small>ACTIVE PLAYOUT ITEMS</small><b>'+enabled+'</b><span>Enabled and not yet ended</span></article><article><small>ERROR EVENTS</small><b>'+errorEvents+'</b><span>Latest '+events.length+' events loaded</span></article></div><div class="analytics-grid"><section class="analytics-card"><h3>Publishing activity</h3><p class="muted">Published program starts by day · '+days+' day window</p><div class="analytics-bars">'+bars+'</div></section><section class="analytics-card"><h3>Channel programming</h3><p class="muted">Published schedule entries and elapsed airtime</p><div class="analytics-table-wrap"><table class="analytics-table"><thead><tr><th>CHANNEL</th><th>PROGRAMS</th><th>AIRTIME</th></tr></thead><tbody>'+channelRows+'</tbody></table></div></section></div><section class="analytics-card analytics-events"><h3>Recent network events</h3><p class="muted">Latest broadcast events in the selected reporting window.</p><div class="analytics-table-wrap"><table class="analytics-table"><thead><tr><th>TIME</th><th>SCOPE</th><th>LEVEL</th><th>EVENT</th><th>DETAIL</th></tr></thead><tbody>'+(eventRows||'<tr><td colspan="5">No recent events recorded.</td></tr>')+'</tbody></table></div></section><p class="muted analytics-foot">Operational analytics from schedule, playout, broadcast health, and privacy-safe channel viewing sessions.</p>';
 }
 async function loadAnalytics(){
  const host=$("#analytics-content");if(!host||!client)return;
- host.innerHTML='<p class="muted">Collecting network analytics…</p>';
+ const requestId=++analyticsRequestId;
+ if(!host.dataset.loaded)host.innerHTML='<p class="muted">Collecting network analytics…</p>';
  const days=Number($("#analytics-range")?.value)||30,cutoff=new Date(Date.now()-days*86400000).toISOString();
  const activeCutoffIso=new Date(Date.now()-75000).toISOString();
  const [p,e,q,s,v,h]=await Promise.all([
   client.from("crtv_programs").select("id,channel_id,starts_at,ends_at,is_published").gte("starts_at",cutoff).order("starts_at",{ascending:false}).limit(1000),
-  client.from("crtv_broadcast_events").select("severity,event_type,created_at").gte("created_at",cutoff).order("created_at",{ascending:false}).limit(500),
+  client.from("crtv_broadcast_events").select("channel_id,severity,event_type,message,created_at").gte("created_at",cutoff).order("created_at",{ascending:false}).limit(500),
   client.from("crtv_playout_schedule").select("id,enabled,ends_at").gte("ends_at",new Date().toISOString()).limit(500),
   client.from("crtv_broadcast_state").select("channel_id,status,heartbeat_at"),
   client.from("crtv_viewer_sessions").select("session_id,channel_id,started_at").gte("started_at",cutoff).order("started_at",{ascending:false}).limit(10000),
   client.from("crtv_viewer_heartbeats").select("session_id,channel_id,seen_at").gte("seen_at",activeCutoffIso).order("seen_at",{ascending:false}).limit(5000)
  ]);
  const failure=[p,e,q,s,v,h].find(x=>x.error);
+ if(requestId!==analyticsRequestId)return;
  if(failure){host.innerHTML='<p class="message error">Analytics could not load: '+esc(failure.error.message)+'</p>';return;}
  const viewerSessions=v.data||[],activeHeartbeatMap=new Map();
  (h.data||[]).forEach(row=>{if(!activeHeartbeatMap.has(row.session_id))activeHeartbeatMap.set(row.session_id,row);});
@@ -390,7 +393,18 @@ async function loadAnalytics(){
    client.from("crtv_viewer_count_samples").delete().lt("sample_at",retentionCutoff)
   ]).then(results=>results.forEach(result=>{if(result.error)console.warn("Viewer analytics retention cleanup failed:",result.error.message);}));
  }
+ lastAudienceExport={channels:channels.map(c=>{const current=activeSessions.filter(x=>x.channel_id===c.id).length;const samples=(viewerSamples||[]).filter(x=>x.channel_id===c.id);return {channel_number:c.channel_number,channel:c.name,current_viewers:current,peak_viewers:samples.length?Math.max(...samples.map(x=>Number(x.peak_viewers)||0)):0,sessions:viewerSessions.filter(x=>x.channel_id===c.id).length,estimated_watch_hours:(samples.reduce((sum,x)=>sum+(Number(x.viewer_minutes)||0),0)/60).toFixed(2)};})};
  renderAnalytics({programs:p.data||[],events:e.data||[],queue:q.data||[],states:s.data||[],viewerSessions,activeSessions,viewerSamples:viewerSamples||[],days});
+ host.dataset.loaded="true";const updated=$("#analytics-updated");if(updated)updated.textContent="Updated "+new Date().toLocaleTimeString();
+}
+function exportAudienceCsv(){
+ if(!lastAudienceExport?.channels?.length){notice("Audience data is not ready to export. Refresh analytics first.","error");return;}
+ const columns=["channel_number","channel","current_viewers","peak_viewers","sessions","estimated_watch_hours"];
+ const quote=value=>'"'+String(value??"").replace(/"/g,'""')+'"';
+ const csv=[columns.join(","),...lastAudienceExport.channels.map(row=>columns.map(key=>quote(row[key])).join(","))].join("\r\n");
+ const url=URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
+ const link=document.createElement("a");link.href=url;link.download="crowrules-tv-audience-"+new Date().toISOString().slice(0,10)+".csv";document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+ notice("Audience CSV exported.","ok");
 }
 function renderPerformance({samples,events,incidents,states,days}){
  const host=$("#performance-content");if(!host)return;
@@ -438,7 +452,7 @@ function startAudienceRealtime(){
  const channel=client.channel("crtv-mission-control-audience").on("postgres_changes",{event:"INSERT",schema:"public",table:"crtv_viewer_heartbeats"},()=>{
   clearTimeout(audienceRefreshTimer);
   audienceRefreshTimer=setTimeout(()=>loadAnalytics(),350);
- }).subscribe(status=>{if(status==="SUBSCRIBED")console.info("Mission Control audience realtime connected.");else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED")console.warn("Audience realtime unavailable; 5-second refresh fallback remains active.");});
+ }).subscribe(status=>{const indicator=$("#analytics-realtime-status");if(indicator){indicator.dataset.state=status==="SUBSCRIBED"?"connected":(["CHANNEL_ERROR","TIMED_OUT","CLOSED"].includes(status)?"error":"connecting");indicator.textContent=status==="SUBSCRIBED"?"REALTIME CONNECTED":(["CHANNEL_ERROR","TIMED_OUT","CLOSED"].includes(status)?"POLLING FALLBACK":"CONNECTING");}if(status==="SUBSCRIBED")console.info("Mission Control audience realtime connected.");else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED")console.warn("Audience realtime unavailable; polling fallback remains active.");});
  audienceRealtimeChannel=channel;
 }
 async function enter(user){
@@ -571,7 +585,7 @@ async function init(){
  client=window.supabase.createClient(cfg.url,cfg.anonKey);
  $("#config-note").textContent="Project configured. Authorized administrator sign-in is enabled.";
  $("#login-btn").addEventListener("click",async()=>{const email=$("#email").value.trim(),password=$("#password").value;const {data,error}=await client.auth.signInWithPassword({email,password});if(error){notice(error.message,"error");return;}await enter(data.user);});
- $("#refresh-broadcast")?.addEventListener("click",loadBroadcastStatus);$("#refresh-analytics")?.addEventListener("click",loadAnalytics);$("#refresh-performance")?.addEventListener("click",loadPerformance);$("#analytics-range")?.addEventListener("change",()=>{loadAnalytics();loadPerformance();});
+ $("#refresh-broadcast")?.addEventListener("click",loadBroadcastStatus);$("#refresh-analytics")?.addEventListener("click",loadAnalytics);$("#export-audience-csv")?.addEventListener("click",exportAudienceCsv);$("#refresh-performance")?.addEventListener("click",loadPerformance);$("#analytics-range")?.addEventListener("change",()=>{loadAnalytics();loadPerformance();});
  bindVisualScheduleControls();
  $("#hero-banner-form")?.addEventListener("submit",saveHeroBanner);
  $("#hero-banner-image-file")?.addEventListener("change",handleHeroBannerImageUpload);
