@@ -588,6 +588,9 @@
     });
     document.addEventListener("change",event=>{if(event.target?.id==="epg-day-picker"){epgSelectedDate=event.target.value||localDateKey(new Date());render();}});
   }
+  // Paint the built-in catalog immediately. The network UI stays usable even if
+  // Supabase is slow, temporarily unavailable, or blocked by a browser extension.
+  render();
   hydrateFromSupabase().then(async()=>{if(page==="home"){try{await refreshHeroBanners();}catch(heroError){console.warn("Initial homepage hero refresh failed:",heroError);}}}).finally(()=>{render();startMissionRealtime();startPublicViewerCounts();if(page==="channel")startViewerHeartbeat();});
   window.addEventListener("focus",()=>{if(page==="home")scheduleMissionRefresh();});
   document.addEventListener("visibilitychange",()=>{if(page==="home"&&!document.hidden)scheduleMissionRefresh();});
