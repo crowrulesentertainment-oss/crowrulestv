@@ -67,6 +67,7 @@
     $("#member-profile-form").addEventListener("submit",async e=>{
       e.preventDefault();const fd=new FormData(e.currentTarget);setBusy(true);
       const patch={display_name:String(fd.get("display_name")||"").trim(),username:String(fd.get("username")||"").trim().toLowerCase(),location:String(fd.get("location")||"").trim(),bio:String(fd.get("bio")||"").trim(),favorite_show:String(fd.get("favorite_show")||"").trim(),is_public:fd.get("is_public")==="on",updated_at:new Date().toISOString()};
+      if(patch.is_public&&!/^[a-z0-9_-]{3,35}$/.test(patch.username)){message("Choose a username of 3–35 characters using letters, numbers, underscores or hyphens before publishing your profile.","error");setBusy(false);return;}
       const {error}=await client.from("membership_profiles").update(patch).eq("id",user.id);
       if(error){message(error.message,"error");setBusy(false);return;}await dashboard();
     });
