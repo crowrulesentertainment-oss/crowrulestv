@@ -52,9 +52,9 @@ async function record(channelId, patch, event) {
     channel_id:channelId,event_type:event.type,severity:event.severity || "info",message:event.message,details:event.details || {}
   });
 }
-function ffmpegArgs(input, output, hls=false) {
+function ffmpegArgs(input, output, hls=false, loop=false) {
   const segmentPrefix=path.basename(output);
-  const args=["-hide_banner","-loglevel","warning","-re","-i",input,"-map","0:v:0?","-map","0:a:0?","-c:v","libx264","-preset",process.env.X264_PRESET || "veryfast","-tune","zerolatency","-pix_fmt","yuv420p","-g","120","-keyint_min","120","-sc_threshold","0","-c:a","aac","-b:a","128k","-ar","48000","-f",hls?"hls":"flv"];
+  const args=["-hide_banner","-loglevel","warning","-re",...(loop?["-stream_loop","-1"]:[]),"-i",input,"-map","0:v:0?","-map","0:a:0?","-c:v","libx264","-preset",process.env.X264_PRESET || "veryfast","-tune","zerolatency","-pix_fmt","yuv420p","-g","120","-keyint_min","120","-sc_threshold","0","-c:a","aac","-b:a","128k","-ar","48000","-f",hls?"hls":"flv"];
   if (hls) args.push("-hls_time","6","-hls_list_size","10","-hls_flags","delete_segments+append_list+independent_segments","-hls_segment_filename",path.join(output,`${segmentPrefix}_%06d.ts`),path.join(output,"index.m3u8"));
   else args.push(output);
   return args;
