@@ -135,7 +135,7 @@
   const startHomeHeroRotation = () => {
     const heroEl=$("[data-home-hero]");if(!heroEl)return;
     if(homeHeroTimer)clearInterval(homeHeroTimer);
-    const channelBannerIds=new Set((data.heroBanners||[]).map(b=>b.channel_id).filter(Boolean));const slides=[{type:"welcome"},...(data.heroBanners||[]).map(b=>({type:"banner",banner:b})),...data.channels.filter(c=>c.is_active!==false&&!channelBannerIds.has(c.id)).map(c=>({type:"channel",channel:c}))];
+    const managedBanners=(data.heroBanners||[]).filter(b=>b&&b.is_active!==false);const channelBannerIds=new Set(managedBanners.map(b=>b.channel_id).filter(Boolean));const slides=managedBanners.length?[...managedBanners.map(b=>({type:"banner",banner:b})),{type:"welcome"}]:[{type:"welcome"},...data.channels.filter(c=>c.is_active!==false&&!channelBannerIds.has(c.id)).map(c=>({type:"channel",channel:c}))];
     const dotsEl=heroEl.querySelector("[data-home-hero-pager]");
     if(dotsEl)dotsEl.innerHTML=slides.map((slide,i)=>"<button type=\u0022button\u0022 class=\u0022hero-slide-dot"+(i===0?" active":"")+"\u0022 data-home-hero-index=\u0022"+i+"\u0022 aria-label=\u0022"+(slide.type==="welcome"?"Welcome to CrowRules TV":slide.type==="banner"?"Featured banner: "+slide.banner.title:"Show channel "+String(slide.channel.number).padStart(3,"0")+": "+slide.channel.name)+"\u0022 aria-pressed=\u0022"+(i===0?"true":"false")+"\u0022></button>").join("");
     const dots=[...heroEl.querySelectorAll("[data-home-hero-index]")];
