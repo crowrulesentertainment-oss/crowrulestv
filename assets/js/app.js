@@ -1,6 +1,13 @@
 (() => {
   "use strict";
   const data = window.CR_TV || {channels:[],programs:[]};
+  // Shared Mission Control sync state. These must be declared before hydration/realtime starts.
+  let missionClient = null;
+  let missionRealtimeChannel = null;
+  let missionRealtimeStatus = "DISCONNECTED";
+  let missionRefreshTimer = null;
+  let missionRefreshRunning = false;
+  let missionPollTimer = null;
   const page = document.body.dataset.page || "home";
   const localDateKey = date => {const d=new Date(date.getTime()-date.getTimezoneOffset()*60000);return d.toISOString().slice(0,10);};
   let epgSelectedDate=localDateKey(new Date());
