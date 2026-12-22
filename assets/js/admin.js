@@ -61,8 +61,17 @@ async function loadPrograms(){
   }).join("")||'<p class="muted">No matching schedule entries.</p>';
  };
  paint();
- [search,filter,channelFilter].forEach(el=>el?.addEventListener("input",paint));
- [filter,channelFilter].forEach(el=>el?.addEventListener("change",paint));
+ const applyProgramFilters=()=>{
+  const q=(search?.value||"").trim().toLowerCase(),mode=filter?.value||"all",channel=channelFilter?.value||"all";
+  list.querySelectorAll("[data-program-id]").forEach(card=>{
+   const p=(data||[]).find(x=>x.id===card.dataset.programId);if(!p)return;
+   const text=[p.title,p.description,p.crtv_channels?.name,p.crtv_channels?.channel_number].join(" ").toLowerCase();
+   const start=new Date(p.starts_at).getTime(),end=new Date(p.ends_at).getTime();
+   card.hidden=!!((q&&!text.includes(q))||(channel!=="all"&&p.channel_id!==channel)||(mode==="upcoming"&&start<=now)||(mode==="past"&&end>=now)||(mode==="published"&&!p.is_published)||(mode==="draft"&&p.is_published));
+  });
+ };
+ [search,filter,channelFilter].forEach(el=>el?.addEventListener("input",applyProgramFilters));
+ [filter,channelFilter].forEach(el=>el?.addEventListener("change",applyProgramFilters));
  list.querySelectorAll(".delete-program").forEach(button=>button.addEventListener("click",async()=>{
   const card=button.closest("[data-program-id]");if(!confirm("Delete this published guide entry? This does not delete the YouTube video."))return;
   button.disabled=true;const {error}=await client.from("crtv_programs").delete().eq("id",card.dataset.programId);
