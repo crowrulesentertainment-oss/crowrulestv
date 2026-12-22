@@ -24,9 +24,9 @@ async function saveChannel(event){
  notice("Channel saved successfully.","ok");await loadChannels();
 }
 async function loadPrograms(){
- const {data,error}=await client.from("crtv_programs").select("id,title,starts_at,ends_at,channel_id,crtv_channels(name,channel_number)").order("starts_at").limit(30);
+ const {data,error}=await client.from("crtv_programs").select("id,title,starts_at,ends_at,channel_id,is_featured,crtv_channels(name,channel_number)").order("starts_at").limit(30);
  if(error){$("#program-list").innerHTML='<p class="muted">Schedule table is not available yet. Apply supabase/schema.sql first.</p>';return;}
- $("#program-list").innerHTML=(data||[]).map(p=>`<div class="message"><b>${esc(p.crtv_channels?.channel_number)} · ${esc(p.crtv_channels?.name)} — ${esc(p.title)}</b><br><span class="muted">${new Date(p.starts_at).toLocaleString()} – ${new Date(p.ends_at).toLocaleString()}</span></div>`).join("")||'<p class="muted">No schedule entries yet.</p>';
+ $("#program-list").innerHTML=(data||[]).map(p=>`<div class="message"><b>${esc(p.crtv_channels?.channel_number)} · ${esc(p.crtv_channels?.name)} — ${esc(p.title)}</b> ${p.is_featured?"<span class=\"status\">FEATURED</span>":""}<br><span class="muted">${new Date(p.starts_at).toLocaleString()} – ${new Date(p.ends_at).toLocaleString()}</span></div>`).join("")||'<p class="muted">No schedule entries yet.</p>';
 }
 async function enter(user){
  if(!allowed(user)){await client.auth.signOut();showDashboard(false);notice("Access denied. This account is not assigned a network_admin or network_owner app_metadata role.","error");return;}
