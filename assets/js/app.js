@@ -295,7 +295,7 @@
         const stateName=state.status||"offline";
         return {id:row.id,number:String(row.channel_number).padStart(3,"0"),name:row.name,genre:row.genre||"Programming",description:row.description||"",playlistId:row.playlist_id||"",videoId:row.video_id||"",streamUrl:liveUrl||row.stream_url||"",art:row.artwork_url||fallback.art||"",accent:fallback.accent||"#a83a45",status:stateName==="on_air"?"ON AIR":stateName==="fallback"?"NETWORK FALLBACK":row.playlist_id?"PLAYLIST CONNECTED":"SOURCE NOT SET",is_featured:!!row.is_featured,logo_url:row.logo_url||"",playlists:playlistMap.get(row.id)||[],broadcastStatus:stateName,heartbeat_at:state.heartbeat_at||null,stream_checked_at:state.stream_checked_at||null,stream_ok:state.stream_ok,last_error:state.last_error||""};
       });
-      const {data:programs,error:programError}=await client.from("crtv_programs").select("id,title,description,starts_at,ends_at,channel_id,is_featured,is_published,video_id,duration_seconds").eq("is_published",true).gte("ends_at",new Date().toISOString()).order("starts_at").limit(200);
+      const {data:programs,error:programError}=await client.from("crtv_programs").select("id,title,description,starts_at,ends_at,channel_id,is_featured,is_published,video_id,duration_seconds").eq("is_published",true).gte("ends_at",new Date().toISOString()).order("starts_at").limit(1000);
       if(programError)console.warn("Published programming could not be loaded:",programError.message);
       data.schedule=programs||[];
       const now=Date.now();
