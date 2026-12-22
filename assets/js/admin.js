@@ -62,12 +62,12 @@ async function loadBroadcastStatus(){
   const s=byId.get(c.id),age=s?.heartbeat_at?Math.max(0,Math.floor((Date.now()-new Date(s.heartbeat_at).getTime())/1000)):null;
   const fresh=age!==null&&age<90;
   let detail={};try{detail=JSON.parse(s?.stream_detail||"{}");}catch{}
-  const yt=detail.youtube==="ffmpeg_connected"?"YouTube RTMP process running (ingest not independently confirmed)":detail.youtube||"Not started";
+  const keyState=detail.youtube_key_configured===true?"Key configured":detail.youtube_key_configured===false?"Key missing":"Key not yet reported";\n  const yt=detail.youtube==="ffmpeg_connected"?"RTMP process running (YouTube ingest not independently confirmed)":detail.youtube||"Not started";
   const r2=detail.r2?.manifest==="reachable"&&detail.r2?.segment==="reachable"?"Public R2 HLS verified":detail.r2_error||"Not verified";
   const stream=s?.stream_ok===true?"OUTPUTS HEALTHY":s?.stream_ok===false?"OUTPUT ISSUE":"OUTPUTS NOT CHECKED";
   const status=!s?"NOT REGISTERED":!fresh?"STALE / OFFLINE":String(s.status||"offline").toUpperCase();
   const tone=fresh&&["on_air","fallback"].includes(s?.status)?"status":"muted";
-  return '<article class="channel-editor"><div class="channel-editor-head"><b>CH '+esc(c.channel_number)+' · '+esc(c.name)+'</b><span class="'+tone+'">'+esc(status)+'</span></div><p class="muted">'+(s?.current_title?'Now: '+esc(s.current_title)+' · ':'')+esc(stream)+(age!==null?' · Heartbeat '+age+'s ago':' · No worker heartbeat')+(s?.worker_id?' · Worker '+esc(s.worker_id):'')+(s?.worker_version?' · v'+esc(s.worker_version):'')+'</p><p class="muted">YouTube: '+esc(yt)+'<br>Website HLS / R2: '+esc(r2)+(detail.hls_url?'<br><a href="'+esc(detail.hls_url)+'" target="_blank" rel="noopener">Open public HLS manifest ↗</a>':'')+'</p>'+(s?.last_error?'<p class="message error">'+esc(s.last_error)+'</p>':'')+'</article>';
+  return '<article class="channel-editor"><div class="channel-editor-head"><b>CH '+esc(c.channel_number)+' · '+esc(c.name)+'</b><span class="'+tone+'">'+esc(status)+'</span></div><p class="muted">'+(s?.current_title?'Now: '+esc(s.current_title)+' · ':'')+esc(stream)+(age!==null?' · Heartbeat '+age+'s ago':' · No worker heartbeat')+(s?.worker_id?' · Worker '+esc(s.worker_id):'')+(s?.worker_version?' · v'+esc(s.worker_version):'')+'</p><p class="muted">YouTube key: '+esc(keyState)+' · Output: '+esc(yt)+'<br>Website HLS / R2: '+esc(r2)+(detail.hls_url?'<br><a href="'+esc(detail.hls_url)+'" target="_blank" rel="noopener">Open public HLS manifest ↗</a>':'')+'</p>'+(s?.last_error?'<p class="message error">'+esc(s.last_error)+'</p>':'')+'</article>';
  }).join("")||'<p class="muted">No channels configured.</p>';
 }
 async function enter(user){
