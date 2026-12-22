@@ -24,6 +24,7 @@ const root = process.env.PLAYOUT_DIR || "/tmp/crtv-playout";
 const pollMs = Number(process.env.POLL_INTERVAL_MS || 10000);
 const states = new Map();
 const uploadedSegments = new Map();
+const channelFailures = new Map();
 let lastPreflightFingerprint = "";
 let lastPreflightAt = 0;
 let stopping = false;
@@ -64,7 +65,8 @@ function ffmpegArgs(input, output, hls=false, loop=false) {
 function startFfmpeg(input, output, hls=false, loop=false) {
   const args=ffmpegArgs(input,output,hls,loop);
   const child=spawn("ffmpeg",args,{stdio:["ignore","ignore","pipe"]});
-  child.stderr.on("data",b=>log("warn","ffmpeg",{tail:b.toString().trim().slice(-500)}));
+  child.on("error",error=>log("error","ffmpeg spawn failed",{error:error.message,output:hls?"hls":"youtube"}));
+  child.stderr.on("data",b=>{const tail=b.toString().trim().slice(-500);if(tail)log("warn","ffmpeg",{output:hls?"hls":"youtube",tail});});
   return child;
 }
 async function uploadFile(file,key,contentType,cacheControl) {
@@ -233,8 +235,11 @@ async function heartbeat() {
     if(!rawChannel.is_active){if(states.has(rawChannel.id))await clearChannel(rawChannel.id);await record(rawChannel.id,{status:"offline",current_playout_id:null,current_title:null,stream_checked_at:new Date().toISOString(),stream_ok:false,stream_detail:"Channel disabled in Mission Control.",last_error:null});continue;}
     const fallback=fallbackById.get(rawChannel.id);
     const channel={...rawChannel,fallback_enabled:!!fallback,fallback_source_type:fallback?.source_type,fallback_source_id:fallback?.source_url};
+    const failure=channelFailures.get(channel.id);
+    if(failure && Date.now()<failure.retryAt) continue;
     try {
       await syncChannel(channel);
+      channelFailures.delete(channel.id);
       const state=states.get(channel.id);
       if (state) {
         const hlsOk=state.hls.exitCode===null, youtubeOk=state.rtmp.exitCode===null;
@@ -250,9 +255,12 @@ async function heartbeat() {
         });
       }
     } catch (error) {
-      log("error","channel sync failed",{channelId:channel.id,error:error.message});
-      await record(channel.id,{status:"error",stream_checked_at:new Date().toISOString(),stream_ok:false,stream_detail:JSON.stringify({youtube_key_configured:!!youtubeKey(channel.id),error:error.message}),last_error:error.message},
-        {type:"channel_error",severity:"error",message:error.message});
+      const attempts=(channelFailures.get(channel.id)?.attempts||0)+1;
+      const delay=Math.min(300000,10000*Math.pow(2,Math.min(attempts-1,5)));
+      channelFailures.set(channel.id,{attempts,retryAt:Date.now()+delay});
+      log("error","channel sync failed; retry backoff scheduled",{channelId:channel.id,error:error.message,attempts,retry_in_ms:delay});
+      await record(channel.id,{status:"error",stream_checked_at:new Date().toISOString(),stream_ok:false,stream_detail:JSON.stringify({youtube_key_configured:!!youtubeKey(channel.id),retry_attempt:attempts,retry_in_ms:delay,error:error.message}),last_error:error.message},
+        {type:"channel_error",severity:"error",message:error.message,details:{attempts,retry_in_ms:delay}});
     }
   }
 }
