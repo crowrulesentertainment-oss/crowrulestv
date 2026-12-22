@@ -166,7 +166,7 @@ async function launch(channel, item, isFallback=false) {
   const loop=item.source_type==="direct_media";
   const hls=startFfmpeg(input,dir,true,loop);
   const rtmp=startFfmpeg(input,`rtmp://a.rtmp.youtube.com/live2/${key}`,false,loop);
-  const current={itemId:item.id,title:item.title,hls,rtmp,dir,active:true,isFallback};
+  const current={itemId:item.id,title:item.title,sourceType:item.source_type,isLiveInput:item.source_type==="live_input",hls,rtmp,dir,active:true,isFallback};
   states.set(channelId,current);
   const onExit=(name)=>code=>{
     if(current.active && !stopping) log("error","ffmpeg process exited",{channelId,name,code});
@@ -180,7 +180,7 @@ async function launch(channel, item, isFallback=false) {
   await record(channelId,{
     status:"starting",current_playout_id:item.id || null,current_title:item.title,
     stream_checked_at:new Date().toISOString(),stream_ok:null,
-    stream_detail:JSON.stringify({youtube:"starting",youtube_key_configured:true,hls:"starting",hls_url:publicUrl(channelId),fallback:isFallback}),
+    stream_detail:JSON.stringify({youtube:"starting",youtube_key_configured:true,hls:"starting",hls_url:publicUrl(channelId),fallback:isFallback,source_type:item.source_type,is_live_input:item.source_type==="live_input"}),
     last_error:null
   },{type:"playout_started",message:`Starting ${isFallback?"fallback":"scheduled"} item: ${item.title}`,details:{source_type:item.source_type}});
 }
@@ -293,7 +293,7 @@ async function heartbeat() {
         await record(channel.id,{
           status:ok?(state.isFallback?"fallback":"on_air"):"degraded",
           stream_checked_at:new Date().toISOString(),stream_ok:ok,
-          stream_detail:JSON.stringify({youtube:youtubeOk?"ffmpeg_process_running":"process_stopped",youtube_process:youtubeOk?"running":"stopped",youtube_key_configured:!!youtubeKey(channel.id),hls:manifest?"manifest_present":"waiting_for_manifest",hls_process:hlsOk?"running":"stopped",r2_manifest:r2Probe?.manifest||"not_verified",r2_segment:r2Probe?.segment||"not_verified",r2:r2Probe||"not_verified",r2_error:state.r2Error,hls_url:publicUrl(channel.id),fallback:state.isFallback}),
+          stream_detail:JSON.stringify({youtube:youtubeOk?"ffmpeg_process_running":"process_stopped",youtube_process:youtubeOk?"running":"stopped",youtube_key_configured:!!youtubeKey(channel.id),hls:manifest?"manifest_present":"waiting_for_manifest",hls_process:hlsOk?"running":"stopped",r2_manifest:r2Probe?.manifest||"not_verified",r2_segment:r2Probe?.segment||"not_verified",r2:r2Probe||"not_verified",r2_error:state.r2Error,hls_url:publicUrl(channel.id),fallback:state.isFallback,source_type:state.sourceType,is_live_input:state.isLiveInput}),
           last_error:ok?null:(state.r2Error||"One or more output processes are not healthy.")
         });
       }
