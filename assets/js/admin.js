@@ -88,6 +88,38 @@ async function enter(user){
  showDashboard(true);notice("Authenticated as "+user.email+".","ok");
  try{await loadChannels();await loadPrograms();await loadPlayout();await loadBroadcastStatus();}catch(e){notice("Database setup required: "+e.message+". Apply supabase/schema.sql plus both CrowRules TV 3.0 migrations, then check Data API access.","error");}
 }
+function parseYouTubeVideoId(value){
+ const raw=String(value||"").trim();
+ if(/^[A-Za-z0-9_-]{11}$/.test(raw))return raw;
+ try{const u=new URL(raw);if(u.hostname==="youtu.be")return u.pathname.split("/").filter(Boolean)[0]||"";if(["youtube.com","www.youtube.com","m.youtube.com","music.youtube.com"].includes(u.hostname)){if(u.searchParams.get("v"))return u.searchParams.get("v");const parts=u.pathname.split("/").filter(Boolean);if(["embed","shorts","live"].includes(parts[0]))return parts[1]||"";}}catch{}
+ return "";
+}
+function loadYouTubeIframeApi(){
+ if(window.YT?.Player)return Promise.resolve(window.YT);
+ return new Promise((resolve,reject)=>{
+  const prior=window.onYouTubeIframeAPIReady;
+  window.onYouTubeIframeAPIReady=()=>{try{prior?.();}catch{}resolve(window.YT);};
+  if(!document.querySelector('script[data-crtv-youtube-api]')){const s=document.createElement("script");s.src="https://www.youtube.com/iframe_api";s.dataset.crtvYoutubeApi="1";s.onerror=()=>reject(new Error("Could not load the YouTube player API."));document.head.appendChild(s);}
+  setTimeout(()=>reject(new Error("YouTube player API timed out. Check network access and try again.")),15000);
+ });
+}
+async function fetchYouTubeRuntime(videoId){
+ const YT=await loadYouTubeIframeApi(),host=$("#youtube-runtime-player");host.innerHTML="";
+ return new Promise((resolve,reject)=>{
+  let player,finished=false,tries=0;
+  const finish=(err,value)=>{if(finished)return;finished=true;clearInterval(poll);try{player?.destroy();}catch{}host.innerHTML="";err?reject(err):resolve(value);};
+  player=new YT.Player(host,{width:1,height:1,videoId,playerVars:{autoplay:0,controls:0,playsinline:1},events:{onReady:()=>{try{player.cueVideoById(videoId);}catch(e){finish(e);}},onError:e=>finish(new Error("YouTube could not load this video (player error "+e.data+"). It may be private, unavailable, or restricted."))}});
+  const poll=setInterval(()=>{tries++;try{const duration=player?.getDuration?.();if(Number.isFinite(duration)&&duration>0)finish(null,Math.round(duration));else if(tries>=50)finish(new Error("YouTube did not provide a runtime. Confirm the episode is public and playable."));}catch(e){if(tries>=50)finish(e);}},300);
+ });
+}
+function formatRuntime(seconds){
+ const h=Math.floor(seconds/3600),m=Math.floor((seconds%3600)/60),s=seconds%60;
+ return h? h+"h "+String(m).padStart(2,"0")+"m "+String(s).padStart(2,"0")+"s":m+"m "+String(s).padStart(2,"0")+"s";
+}
+function localDateTimeInput(date){
+ const pad=n=>String(n).padStart(2,"0");
+ return date.getFullYear()+"-"+pad(date.getMonth()+1)+"-"+pad(date.getDate())+"T"+pad(date.getHours())+":"+pad(date.getMinutes());
+}
 async function init(){
  if(!window.supabase?.createClient||!cfg.url||!cfg.anonKey){$("#config-note").textContent="Supabase is not configured yet. Add the project URL and publishable/anon key in assets/js/supabase-config.js. Public viewing still works without it.";$("#login-btn").disabled=true;return;}
  client=window.supabase.createClient(cfg.url,cfg.anonKey);
@@ -99,7 +131,25 @@ async function init(){
 
  $("#playout-form")?.addEventListener("submit",async e=>{e.preventDefault();const start=new Date($("#playout-start").value),end=new Date($("#playout-end").value);if(!(end>start)){notice("Playout end time must be after start time.","error");return;}const type=$("#playout-type").value,source=$("#playout-source").value.trim();if(!/^https:\/\//i.test(source)){notice("All playout sources must use HTTPS.","error");return;}const channelId=$("#playout-channel").value;const {data:conflicts,error:conflictError}=await client.from("crtv_playout_schedule").select("id,title").eq("channel_id",channelId).eq("enabled",true).lt("starts_at",end.toISOString()).gt("ends_at",start.toISOString()).limit(5);if(conflictError){notice("Could not validate playout conflicts: "+conflictError.message,"error");return;}if(conflicts?.length){notice("Scheduling conflict: this channel already has an enabled item overlapping this time. Disable or reschedule the conflicting item first.","error");return;}const payload={channel_id:channelId,title:$("#playout-title").value.trim(),source_type:type,source_id:source,starts_at:start.toISOString(),ends_at:end.toISOString(),priority:Number($("#playout-priority").value)||100,repeat_rule:null,enabled:true};const {error}=await client.from("crtv_playout_schedule").insert(payload);if(error){notice("Could not add playout item: "+error.message,"error");return;}e.currentTarget.reset();notice("Playout item added. It will execute when the private broadcast worker is deployed and configured.","ok");await loadPlayout();});
 
- $("#program-form").addEventListener("submit",async e=>{e.preventDefault();const start=new Date($("#program-start").value),end=new Date($("#program-end").value);if(!(end>start)){notice("End time must be after start time.","error");return;}const payload={channel_id:$("#program-channel").value,title:$("#program-title").value.trim(),description:$("#program-description").value.trim(),is_featured:$("#program-featured")?.checked||false,starts_at:start.toISOString(),ends_at:end.toISOString(),is_published:true};const {error}=await client.from("crtv_programs").insert(payload);if(error){notice("Could not add schedule entry: "+error.message,"error");return;}$("#program-form").reset();notice("Schedule entry added.","ok");await loadPrograms();});
+ $("#fetch-runtime").addEventListener("click",async()=>{
+  const id=parseYouTubeVideoId($("#program-video").value),status=$("#runtime-status"),button=$("#fetch-runtime");
+  if(!id){notice("Enter a valid individual YouTube video URL or 11-character video ID.","error");return;}
+  button.disabled=true;status.textContent="Reading the episode runtime from YouTube…";
+  try{
+   const seconds=await fetchYouTubeRuntime(id),start=new Date($("#program-start").value);
+   if(!$("#program-start").value||Number.isNaN(start.getTime()))throw new Error("Choose the program start time first.");
+   $("#program-video").dataset.videoId=id;$("#program-runtime").value=formatRuntime(seconds);$("#program-runtime").dataset.seconds=String(seconds);
+   $("#program-end").value=localDateTimeInput(new Date(start.getTime()+seconds*1000));
+   status.textContent="Verified runtime: "+formatRuntime(seconds)+". End time calculated automatically.";
+   notice("YouTube runtime loaded and end time calculated.","ok");
+  }catch(error){status.textContent=error.message;notice(error.message,"error");}
+  finally{button.disabled=false;}
+ });
+ $("#program-start").addEventListener("change",()=>{
+  const seconds=Number($("#program-runtime").dataset.seconds),start=new Date($("#program-start").value);
+  if(seconds>0&&!Number.isNaN(start.getTime()))$("#program-end").value=localDateTimeInput(new Date(start.getTime()+seconds*1000));
+ });
+ $("#program-form").addEventListener("submit",async e=>{e.preventDefault();const start=new Date($("#program-start").value),end=new Date($("#program-end").value),videoId=$("#program-video").dataset.videoId,seconds=Number($("#program-runtime").dataset.seconds);if(!videoId||!seconds){notice("Fetch the actual YouTube episode runtime before publishing this guide entry.","error");return;}if(!(end>start)||Math.abs((end-start)/1000-seconds)>60){notice("The end time must match the fetched episode runtime. Fetch the runtime again if the start time or episode changed.","error");return;}const payload={channel_id:$("#program-channel").value,title:$("#program-title").value.trim(),description:$("#program-description").value.trim(),video_id:videoId,duration_seconds:seconds,is_featured:$("#program-featured")?.checked||false,starts_at:start.toISOString(),ends_at:end.toISOString(),is_published:true};const {error}=await client.from("crtv_programs").insert(payload);if(error){notice("Could not add schedule entry: "+error.message,"error");return;}$("#program-form").reset();notice("Schedule entry added.","ok");await loadPrograms();});
  const {data:{session}}=await client.auth.getSession();if(session?.user)await enter(session.user);
  client.auth.onAuthStateChange((_event,session)=>{if(session?.user)enter(session.user);else showDashboard(false);});
 }
