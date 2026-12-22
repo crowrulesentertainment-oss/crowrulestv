@@ -43,7 +43,20 @@ Only the public publishable/anon key belongs in the browser. Never expose a serv
 
 To activate the 2.0 database fields, re-run the updated `supabase/schema.sql` in the Supabase SQL Editor. Add logo URLs, mark featured channels, and optionally provide a direct HTTPS media stream URL in Mission Control. Direct streams must be media files or browser-compatible stream URLs and must permit playback from this site.
 
-## CrowRules TV 3.0 Broadcast Control Plane\n- New migration `supabase/migrations/20261221_broadcast_control_plane.sql` adds per-channel broadcast state, worker heartbeats, stream-check fields, fallback source configuration, and an administrator-visible event log.\n- Network Mission Control displays worker heartbeat age, reported channel state, stream-check result, and last reported error. A missing or stale heartbeat is shown as offline/stale rather than incorrectly marked on air.\n- Apply the 3.0 migration after `supabase/schema.sql`. The migration intentionally creates no browser write policy for telemetry; a private server-side worker must write using a server-only service-role credential.\n- This is the control-plane foundation, not yet a live playout engine. Automated source decoding, transitions, fallback switching, and continuous RTMP/HLS output require a deployed always-on worker plus a chosen streaming destination and source rights. Never put the service-role key or stream-ingest credentials in GitHub Pages.\n\n## Current limitations
+## CrowRules TV 3.0 Broadcast Network — R2 + YouTube Live
+
+- A private Render Background Worker now provides the first playout-engine implementation in `broadcast-worker/`.
+- Each active channel can run one scheduled authorized HTTPS media/live-input source to two independent outputs: YouTube Live RTMP and HLS packaged to Cloudflare R2.
+- The worker polls `crtv_playout_schedule`, chooses the highest-priority currently active item, applies configured channel fallback sources, and reports heartbeats/output process health to the broadcast control-plane tables.
+- The viewer app reads public broadcast state and plays the channel's R2 HLS manifest with HLS.js (or native HLS where supported).
+- Apply `supabase/migrations/20261221_broadcast_control_plane.sql` after `supabase/schema.sql`. Then configure the private worker environment variables listed in `broadcast-worker/README.md`.
+- Root `render.yaml` defines a Render Background Worker. It has not been deployed. Review its resource plan and costs before approving creation.
+- Each channel needs its own authorized YouTube Live stream key. Add the six `YOUTUBE_STREAM_KEY_*` values directly in Render's secret environment settings. Never paste keys into chat, GitHub, browser code, or Supabase.
+- R2 needs a bucket, scoped S3 access key, and public custom domain/base URL. The worker uploads HLS segments and a short-cache manifest under `channels/<channel-id>/`.
+- This first engine accepts authorized HTTPS `direct_media` and `live_input` URLs only. YouTube video/playlist IDs are not treated as downloadable ingest sources. Use content you own or are licensed to rebroadcast.
+- This is an initial operational foundation, not proof of an active broadcast. Actual transmission requires the migration, correct Render secrets, six YouTube stream keys, R2 configuration, valid scheduled/fallback media sources, and a reviewed deployment.
+
+## Current limitations
 - The six channels are channel destinations, not six independent always-on broadcasts.
 - Playlist IDs are intentionally blank until verified playlist sources are assigned.
 - The guide displays starter programming blocks; full schedule-driven EPG rendering is the next integration step.
