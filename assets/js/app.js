@@ -34,5 +34,20 @@
     app.innerHTML = page==="live"?live():page==="guide"?guide():page==="ondemand"?ondemand():page==="channel"?channelPage():home();
     $("#menu-toggle")?.addEventListener("click",()=>$("#main-nav")?.classList.toggle("open"));
   };
-  render();
+  async function hydrateFromSupabase(){
+    const cfg=window.CR_SUPABASE_CONFIG||{};
+    if(!window.supabase?.createClient||!cfg.url||!cfg.anonKey)return;
+    try{
+      const client=window.supabase.createClient(cfg.url,cfg.anonKey);
+      const {data:rows,error}=await client.from("crtv_channels").select("*").eq("is_active",true).order("sort_order").order("channel_number");
+      if(error||!rows?.length)return;
+      data.channels=rows.map(row=>{
+        const fallback=channel(row.id)||{};
+        return {id:row.id,number:String(row.channel_number).padStart(3,"0"),name:row.name,genre:row.genre||"Programming",description:row.description||"",playlistId:row.playlist_id||"",videoId:row.video_id||"",art:row.artwork_url||fallback.art||"",accent:fallback.accent||"#a83a45",status:row.playlist_id?"PLAYLIST CONNECTED":"SOURCE NOT SET"};
+      });
+      const {data:programs}=await client.from("crtv_programs").select("id,title,description,starts_at,ends_at,channel_id").eq("is_published",true).gte("ends_at",new Date().toISOString()).order("starts_at").limit(100);
+      data.schedule=programs||[];
+    }catch(error){console.warn("CrowRules TV is using its local channel catalog:",error);}
+  }
+  hydrateFromSupabase().finally(render);
 })();
