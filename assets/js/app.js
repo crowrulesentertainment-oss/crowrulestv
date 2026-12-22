@@ -26,8 +26,9 @@
     const chosenPlaylist=playlistChoices.length?playlistChoices[Math.floor(Math.random()*playlistChoices.length)]:null;
     c.selectedPlaylist=chosenPlaylist;
     const sourceId=chosenPlaylist?.id||"";
-    const src = scheduledVideo ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(scheduledVideo)}?autoplay=1&rel=0&modestbranding=1&playsinline=1` : sourceId ? `https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(sourceId)}&autoplay=1&rel=0&modestbranding=1&playsinline=1` : c.videoId ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(c.videoId)}?autoplay=1&rel=0&modestbranding=1` : "";
-    return src ? `<iframe src="${src}" title="${esc(c.name)} on CrowRules TV" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="eager" referrerpolicy="strict-origin-when-cross-origin"></iframe>` : `<div class="player-placeholder"><div class="signal">◉</div><span class="eyebrow">CHANNEL ${esc(c.number)} · ${esc(c.genre)}</span><h2>${esc(c.name)}</h2><p>This channel is ready for its YouTube playlist. The network team can add a playlist ID in Mission Control. Until then, explore the channel guide or choose another channel.</p><a class="btn-secondary" href="admin/index.html">Configure channel source ↗</a></div>`;
+    const scheduleStart=c.currentProgram?.starts_at?Math.max(0,Math.floor((Date.now()-new Date(c.currentProgram.starts_at).getTime())/1000)):0;
+    const src = scheduledVideo ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(scheduledVideo)}?autoplay=1&start=${scheduleStart}&enablejsapi=1&rel=0&modestbranding=1&playsinline=1&origin=${encodeURIComponent(location.origin)}` : sourceId ? `https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(sourceId)}&autoplay=1&rel=0&modestbranding=1&playsinline=1` : c.videoId ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(c.videoId)}?autoplay=1&rel=0&modestbranding=1` : "";
+    return src ? `<iframe id="crtv-channel-iframe" data-scheduled-video="${scheduledVideo?"true":"false"}" src="${src}" title="${esc(c.name)} on CrowRules TV" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="eager" referrerpolicy="strict-origin-when-cross-origin"></iframe>` : `<div class="player-placeholder"><div class="signal">◉</div><span class="eyebrow">CHANNEL ${esc(c.number)} · ${esc(c.genre)}</span><h2>${esc(c.name)}</h2><p>This channel is ready for its YouTube playlist. The network team can add a playlist ID in Mission Control. Until then, explore the channel guide or choose another channel.</p><a class="btn-secondary" href="admin/index.html">Configure channel source ↗</a></div>`;
   };
   const home = () => {
     const hero=channel("tacoma-nights");
@@ -206,6 +207,7 @@
     const id=new URLSearchParams(location.search).get("id"),current=data.channels.find(c=>c.id===id);
     const media=$("#crtv-stream-player");if(media){if(window.Hls&&window.Hls.isSupported()&&media.src){const hls=new window.Hls({enableWorker:true,lowLatencyMode:true});const liveSource=media.src;media.removeAttribute("src");hls.loadSource(liveSource);hls.attachMedia(media);hls.on(window.Hls.Events.ERROR,(_event,data)=>{if(data?.fatal)console.warn("CrowRules TV HLS playback error",data.type,data.details);});}const key="crtv-progress-"+media.dataset.channel;const saved=Number(localStorage.getItem(key)||0);if(saved>15){const resume=document.createElement("button");resume.className="btn-secondary";resume.textContent="Resume from "+Math.floor(saved/60)+"m "+Math.floor(saved%60)+"s";resume.addEventListener("click",()=>{media.currentTime=saved;media.play().catch(()=>{});resume.remove();});media.parentElement?.after(resume);}media.addEventListener("timeupdate",()=>{if(media.currentTime>5&&!media.ended)localStorage.setItem(key,String(Math.floor(media.currentTime)));});media.addEventListener("ended",()=>localStorage.removeItem(key));}
     if(current){
+      startScheduledChannelPlayback(current);
       writeStore("crtv-recent",[id,...recent.filter(x=>x!==id)].slice(0,6));
       const button=$("#favorite-current");
       const sync=()=>{const active=readStore("crtv-favorites",[]).includes(id);if(button){button.textContent=active?"♥ Saved to favorites":"♡ Add to favorites";button.classList.toggle("is-saved",active);}};
@@ -224,6 +226,32 @@
       if(surf)surf.innerHTML=`<a class="surf-button" href="${channelUrl(prev.id)}">‹ Previous <b>${esc(prev.name)}</b></a><a class="surf-button" href="${channelUrl(next.id)}">Next <b>${esc(next.name)} ›</b></a>`;
       document.addEventListener("keydown",e=>{if(["INPUT","TEXTAREA","SELECT"].includes(document.activeElement?.tagName))return;if(e.key==="ArrowRight")location.href=channelUrl(next.id);if(e.key==="ArrowLeft")location.href=channelUrl(prev.id);});
     }
+  }
+  function startScheduledChannelPlayback(currentChannel){
+    const frame=$("#crtv-channel-iframe");
+    if(!frame||frame.dataset.scheduledVideo!=="true")return;
+    const items=(data.schedule||[]).filter(p=>p.channel_id===currentChannel.id&&p.video_id&&p.is_published!==false&&new Date(p.ends_at).getTime()>Date.now()).sort((a,b)=>new Date(a.starts_at)-new Date(b.starts_at));
+    if(!items.length)return;
+    let active=items.findIndex(p=>p.id===currentChannel.currentProgram?.id);
+    if(active<0)active=items.findIndex(p=>p.video_id===currentChannel.currentProgram?.video_id&&p.starts_at===currentChannel.currentProgram?.starts_at);
+    if(active<0)return;
+    let apiPlayer=null,apiReady=false,transitionTimer=null,disposed=false;
+    const loadApi=()=>new Promise(resolve=>{
+      if(window.YT?.Player){resolve();return;}
+      const previous=window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady=()=>{if(typeof previous==="function")previous();resolve();};
+      if(!document.querySelector('script[data-crtv-youtube-api]')){const script=document.createElement("script");script.src="https://www.youtube.com/iframe_api";script.async=true;script.dataset.crtvYoutubeApi="1";document.head.append(script);}
+    });
+    const playAt=index=>{
+      if(disposed||!apiReady||index>=items.length)return;
+      active=index;const program=items[index],start=Math.max(0,Math.floor((Date.now()-new Date(program.starts_at).getTime())/1000));
+      apiPlayer.loadVideoById({videoId:program.video_id,startSeconds:start});
+      if(transitionTimer)clearTimeout(transitionTimer);
+      transitionTimer=setTimeout(()=>playAt(index+1),Math.max(0,new Date(program.ends_at).getTime()-Date.now()));
+      const nowPlaying=$(".channel-schedule-columns section .channel-program.current b");if(nowPlaying)nowPlaying.textContent=program.title;
+    };
+    loadApi().then(()=>{if(disposed||!document.body.contains(frame))return;apiPlayer=new YT.Player(frame,{events:{onReady:()=>{apiReady=true;playAt(active);},onStateChange:event=>{if(event.data===YT.PlayerState.ENDED&&active<items.length-1){if(transitionTimer)clearTimeout(transitionTimer);playAt(active+1);}},onError:event=>console.warn("CrowRules TV scheduled video could not play:",event.data)}});}).catch(error=>console.warn("YouTube scheduled playback could not initialize:",error));
+    window.addEventListener("pagehide",()=>{disposed=true;if(transitionTimer)clearTimeout(transitionTimer);},{once:true});
   }
   function broadcastOps(){
     const app=$("#app"); if(!app)return;
