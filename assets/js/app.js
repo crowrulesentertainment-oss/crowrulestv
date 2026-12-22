@@ -135,19 +135,20 @@
   const startHomeHeroRotation = () => {
     const heroEl=$("[data-home-hero]");if(!heroEl)return;
     if(homeHeroTimer)clearInterval(homeHeroTimer);
-    const managedBanners=(data.heroBanners||[]).filter(b=>b&&b.is_active!==false);const channelBannerIds=new Set(managedBanners.map(b=>b.channel_id).filter(Boolean));const slides=managedBanners.length?[...managedBanners.map(b=>({type:"banner",banner:b})),{type:"welcome"}]:[{type:"welcome"},...data.channels.filter(c=>c.is_active!==false&&!channelBannerIds.has(c.id)).map(c=>({type:"channel",channel:c}))];
+    const managedBanners=(data.heroBanners||[]).filter(b=>b&&b.is_active!==false);const channelBannerIds=new Set(managedBanners.map(b=>b.channel_id).filter(Boolean));const slides=managedBanners.length?managedBanners.map(b=>({type:b.banner_type==="welcome"?"welcomeManaged":"banner",banner:b})).concat(data.channels.filter(c=>c.is_active!==false&&!channelBannerIds.has(c.id)).map(c=>({type:"channel",channel:c}))):[{type:"welcome"},...data.channels.filter(c=>c.is_active!==false&&!channelBannerIds.has(c.id)).map(c=>({type:"channel",channel:c}))];
     const dotsEl=heroEl.querySelector("[data-home-hero-pager]");
-    if(dotsEl)dotsEl.innerHTML=slides.map((slide,i)=>"<button type=\u0022button\u0022 class=\u0022hero-slide-dot"+(i===0?" active":"")+"\u0022 data-home-hero-index=\u0022"+i+"\u0022 aria-label=\u0022"+(slide.type==="welcome"?"Welcome to CrowRules TV":slide.type==="banner"?"Featured banner: "+slide.banner.title:"Show channel "+String(slide.channel.number).padStart(3,"0")+": "+slide.channel.name)+"\u0022 aria-pressed=\u0022"+(i===0?"true":"false")+"\u0022></button>").join("");
+    if(dotsEl)dotsEl.innerHTML=slides.map((slide,i)=>"<button type=\u0022button\u0022 class=\u0022hero-slide-dot"+(i===0?" active":"")+"\u0022 data-home-hero-index=\u0022"+i+"\u0022 aria-label=\u0022"+(slide.type==="welcome"||slide.type==="welcomeManaged"?"Welcome to CrowRules TV":slide.type==="banner"?"Featured banner: "+slide.banner.title:"Show channel "+String(slide.channel.number).padStart(3,"0")+": "+slide.channel.name)+"\u0022 aria-pressed=\u0022"+(i===0?"true":"false")+"\u0022></button>").join("");
     const dots=[...heroEl.querySelectorAll("[data-home-hero-index]")];
     const art=heroEl.querySelector("[data-home-hero-art]"),title=heroEl.querySelector("[data-home-hero-title]"),description=heroEl.querySelector("[data-home-hero-description]"),label=heroEl.querySelector("[data-home-hero-label]"),number=heroEl.querySelector("[data-home-hero-number]"),copy=heroEl.querySelector("[data-home-hero-copy]");
     const welcome="<div class=\u0022welcome-hero-ctas\u0022><a class=\u0022welcome-cta youtube\u0022 href=\u0022https://www.youtube.com/@CrowRules_TV\u0022 target=\u0022_blank\u0022 rel=\u0022noopener noreferrer\u0022><b>SUBSCRIBE</b><span>@CrowRules_TV</span><small>YouTube channel</small></a><a class=\u0022welcome-cta youtube\u0022 href=\u0022https://www.youtube.com/@CrowRulesEntertainment\u0022 target=\u0022_blank\u0022 rel=\u0022noopener noreferrer\u0022><b>SUBSCRIBE</b><span>@CrowRulesEntertainment</span><small>YouTube channel</small></a><a class=\u0022welcome-cta facebook\u0022 href=\u0022https://www.facebook.com/groups/2304999743320992\u0022 target=\u0022_blank\u0022 rel=\u0022noopener noreferrer\u0022><b>JOIN OUR GROUP</b><span>Facebook Community</span></a><a class=\u0022welcome-cta facebook\u0022 href=\u0022https://www.facebook.com/CrowRulesEntertainment\u0022 target=\u0022_blank\u0022 rel=\u0022noopener noreferrer\u0022><b>FOLLOW US</b><span>Facebook</span></a><a class=\u0022welcome-cta discord\u0022 href=\u0022https://discord.gg/TpkppurR8h\u0022 target=\u0022_blank\u0022 rel=\u0022noopener noreferrer\u0022><b>JOIN DISCORD</b><span>Meet the community</span></a></div>";
     const paint=index=>{
       homeHeroIndex=(index+slides.length)%slides.length;const slide=slides[homeHeroIndex];
-      if(slide.type==="welcome"){
-        if(art)art.style.backgroundImage="url("+JSON.stringify(data.channels[0]?.art||"")+")";
-        if(title)title.textContent="Welcome to CrowRules TV";
-        if(description)description.textContent="Discover original shows, community conversations, gaming and stories from the Pacific Northwest. Watch free and become part of the CrowRules community.";
-        if(label)label.textContent="WELCOME TO YOUR FREE STREAMING NETWORK";if(number)number.textContent="WELCOME";
+      if(slide.type==="welcome"||slide.type==="welcomeManaged"){
+        const b=slide.banner;const welcomeTitle=b?.title||"Welcome to CrowRules TV";const welcomeDescription=b?.description||"Discover original shows, community conversations, gaming and stories from the Pacific Northwest. Watch free and become part of the CrowRules community.";
+        if(art)art.style.backgroundImage="url("+JSON.stringify(b?.image_url||data.channels[0]?.art||"")+")";
+        if(title)title.textContent=welcomeTitle;
+        if(description)description.textContent=welcomeDescription;
+        if(label)label.textContent=b?.eyebrow||"WELCOME TO YOUR FREE STREAMING NETWORK";if(number)number.textContent="WELCOME";
         if(copy&&!copy.querySelector(".welcome-hero-ctas")){copy.querySelector(".actions")?.remove();copy.insertAdjacentHTML("beforeend",welcome);}
       }else if(slide.type==="banner"){
         const b=slide.banner;if(copy){copy.querySelector(".welcome-hero-ctas")?.remove();copy.querySelector(".actions")?.remove();}
