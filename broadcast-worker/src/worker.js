@@ -152,8 +152,14 @@ async function syncChannel(channel) {
   if (error) throw error;
   const item=items?.[0] || null;
   const existing=states.get(channelId);
-  if (existing?.isFallback && existing.failedItemId===item?.id &&
-      existing.hls?.exitCode===null && existing.rtmp?.exitCode===null) return;
+  if (existing?.isFallback && existing.failedItemId===item?.id) {
+    if (existing.hls?.exitCode===null && existing.rtmp?.exitCode===null) return;
+    const fallback={id:null,title:channel.name+" · Emergency Fallback",source_type:channel.fallback_source_type,source_id:channel.fallback_source_id};
+    await launch(channel,fallback,true);
+    const recovered=states.get(channelId);
+    if(recovered) recovered.failedItemId=item?.id;
+    return;
+  }
   if (existing && !existing.isFallback &&
       (existing.hls?.exitCode!==null || existing.rtmp?.exitCode!==null) &&
       channel.fallback_enabled && channel.fallback_source_type && channel.fallback_source_id) {
