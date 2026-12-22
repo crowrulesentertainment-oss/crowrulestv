@@ -5,6 +5,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
+import { preflightSchedules } from "./preflight.js";
 
 const required = ["SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","R2_ACCOUNT_ID","R2_ACCESS_KEY_ID","R2_SECRET_ACCESS_KEY","R2_BUCKET","R2_PUBLIC_BASE_URL"];
 for (const name of required) if (!process.env[name]) throw new Error(`Missing required environment variable: ${name}`);
@@ -23,6 +24,8 @@ const root = process.env.PLAYOUT_DIR || "/tmp/crtv-playout";
 const pollMs = Number(process.env.POLL_INTERVAL_MS || 10000);
 const states = new Map();
 const uploadedSegments = new Map();
+let lastPreflightFingerprint = "";
+let lastPreflightAt = 0;
 let stopping = false;
 
 const log = (level, message, details={}) => console[level === "error" ? "error" : "log"](JSON.stringify({at:new Date().toISOString(),level,message,...details}));
@@ -160,7 +163,42 @@ async function syncChannel(channel) {
     return;
   }
   if (existing?.itemId===item.id && existing.hls?.exitCode===null && existing.rtmp?.exitCode===null) return;
-  await launch(channel,item,false);
+  try {
+    await launch(channel,item,false);
+  } catch (scheduledError) {
+    if (channel.fallback_enabled && channel.fallback_source_type && channel.fallback_source_id) {
+      const fallback={id:null,title:channel.name+" · Emergency Fallback",source_type:channel.fallback_source_type,source_id:channel.fallback_source_id};
+      log("error","scheduled playout failed; attempting fallback",{channelId,error:scheduledError.message});
+      await launch(channel,fallback,true);
+      await record(channelId,{status:"fallback",last_error:scheduledError.message,stream_detail:JSON.stringify({youtube:"starting",hls:"starting",fallback:true,recovery_reason:scheduledError.message})},
+        {type:"fallback_recovery",severity:"warning",message:"Scheduled item failed; emergency fallback started.",details:{scheduled_item_id:item.id,error:scheduledError.message}});
+      return;
+    }
+    throw scheduledError;
+  }
+}
+async function runPreflight(channels, fallbackById) {
+  const now=Date.now();
+  if (now-lastPreflightAt < 5*60*1000) return;
+  lastPreflightAt=now;
+  const {data:schedules,error}=await supabase.from("crtv_playout_schedule").select("id,channel_id,title,source_type,source_id,starts_at,ends_at,enabled,priority").eq("enabled",true).lt("starts_at",new Date(now+24*60*60*1000).toISOString()).gt("ends_at",new Date(now).toISOString());
+  if(error) throw error;
+  const prepared=(channels||[]).map(channel=>{
+    const fallback=fallbackById.get(channel.id);
+    return {...channel,fallback_enabled:!!fallback,fallback_source_type:fallback?.source_type,fallback_source_id:fallback?.source_url};
+  });
+  const configured=new Set(prepared.filter(ch=>!!youtubeKey(ch.id)).map(ch=>ch.id));
+  const report=preflightSchedules(prepared,schedules||[],new Date(now),configured);
+  const fingerprint=crypto.createHash("sha256").update(JSON.stringify(report.issues)).digest("hex");
+  if(fingerprint!==lastPreflightFingerprint){
+    lastPreflightFingerprint=fingerprint;
+    await supabase.from("crtv_broadcast_events").insert({
+      event_type:"schedule_preflight",severity:report.error_count?"error":report.warning_count?"warning":"info",
+      message:"24-hour schedule preflight: "+report.error_count+" errors, "+report.warning_count+" warnings.",
+      details:report
+    });
+    log(report.error_count?"error":"info","schedule preflight completed",report);
+  }
 }
 async function heartbeat() {
   const {data:channels,error}=await supabase.from("crtv_channels").select("id,name,is_active");
@@ -168,6 +206,7 @@ async function heartbeat() {
   const {data:fallbackRows,error:fallbackError}=await supabase.from("crtv_channel_fallbacks").select("channel_id,source_type,source_url,enabled").eq("enabled",true);
   if (fallbackError) throw fallbackError;
   const fallbackById=new Map((fallbackRows||[]).map(row=>[row.channel_id,row]));
+  await runPreflight(channels||[],fallbackById);
   for (const rawChannel of channels || []) {
     if(!rawChannel.is_active){if(states.has(rawChannel.id))await clearChannel(rawChannel.id);await record(rawChannel.id,{status:"offline",current_playout_id:null,current_title:null,stream_checked_at:new Date().toISOString(),stream_ok:false,stream_detail:"Channel disabled in Mission Control.",last_error:null});continue;}
     const fallback=fallbackById.get(rawChannel.id);
@@ -184,7 +223,7 @@ async function heartbeat() {
         await record(channel.id,{
           status:ok?(state.isFallback?"fallback":"on_air"):"degraded",
           stream_checked_at:new Date().toISOString(),stream_ok:ok,
-          stream_detail:JSON.stringify({youtube:youtubeOk?"ffmpeg_connected":"process_stopped",youtube_key_configured:!!youtubeKey(channel.id),hls:manifest?"manifest_present":"waiting_for_manifest",r2:r2Probe||"not_verified",r2_error:state.r2Error,hls_url:publicUrl(channel.id),fallback:state.isFallback}),
+          stream_detail:JSON.stringify({youtube:youtubeOk?"ffmpeg_process_running":"process_stopped",youtube_process:youtubeOk?"running":"stopped",youtube_key_configured:!!youtubeKey(channel.id),hls:manifest?"manifest_present":"waiting_for_manifest",hls_process:hlsOk?"running":"stopped",r2_manifest:r2Probe?.manifest||"not_verified",r2_segment:r2Probe?.segment||"not_verified",r2:r2Probe||"not_verified",r2_error:state.r2Error,hls_url:publicUrl(channel.id),fallback:state.isFallback}),
           last_error:ok?null:(state.r2Error||"One or more output processes are not healthy.")
         });
       }
