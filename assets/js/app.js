@@ -232,7 +232,7 @@
       const {data:broadcastRows}=await client.from("crtv_broadcast_state").select("channel_id,status,stream_detail,heartbeat_at").in("status",["on_air","fallback"]);
       const broadcastMap=new Map((broadcastRows||[]).map(row=>[row.channel_id,row]));
       data.channels=data.channels.map(c=>{const state=broadcastMap.get(c.id);let liveUrl="";try{liveUrl=state?.stream_detail?JSON.parse(state.stream_detail).hls_url||"":"";}catch{}return {...c,streamUrl:liveUrl||c.streamUrl,broadcastStatus:state?.status||"offline",status:state?.status==="on_air"?"ON AIR":state?.status==="fallback"?"NETWORK FALLBACK":c.status};});
-      const {data:programs}=await client.from("crtv_programs").select("id,title,description,starts_at,ends_at,channel_id,is_featured").eq("is_published",true).gte("ends_at",new Date().toISOString()).order("starts_at").limit(100);
+      const {data:programs}=await client.from("crtv_programs").select("id,title,description,starts_at,ends_at,channel_id,is_featured,video_id,duration_seconds").eq("is_published",true).gte("ends_at",new Date().toISOString()).order("starts_at").limit(100);
       data.schedule=programs||[];data.featuredPrograms=(programs||[]).filter(p=>p.is_featured);
     }catch(error){console.warn("CrowRules TV is using its local channel catalog:",error);}
   }
