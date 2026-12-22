@@ -23,7 +23,8 @@
   const channelUrl = id => `channel.html?id=${encodeURIComponent(id)}`;
   const nav = () => `<header class="topbar"><a class="brand" href="index.html"><span class="brand-mark">CR<span>TV</span></span><span class="brand-word">CROWRULES TV</span></a><nav class="main-nav" id="main-nav"><a class="${page==="home"?"active":""}" href="index.html">Home</a><a class="${page==="live"?"active":""}" href="live.html">Live TV</a><a class="${page==="guide"?"active":""}" href="guide.html">Channel Guide</a><a class="${page==="ondemand"?"active":""}" href="on-demand.html">On Demand</a></nav><div class="nav-actions"><a class="nav-btn" href="guide.html">TV Guide</a><a class="nav-btn nav-mission-link" href="admin/index.html" aria-label="Open Network Mission Control">MISSION CONTROL ↗</a><button class="menu-toggle" id="menu-toggle" aria-label="Toggle navigation">☰</button></div></header>`;
   const footer = () => `<footer class="footer"><div><a class="brand" href="index.html"><span class="brand-mark">CR<span>TV</span></span><span class="brand-word">CROWRULES TV</span></a><p>One company. One universe.</p><small>Tacoma · 253 · South Sound · Pacific Northwest</small></div><div class="footer-links"><a href="live.html">Live TV</a><a href="guide.html">Channel Guide</a><a href="on-demand.html">On Demand</a><a href="admin/index.html">Network Mission Control</a></div><small class="disclaimer">Channel availability and programming depend on configured broadcast sources and published schedules. Not every channel is necessarily transmitting at all times.</small></footer>`;
-  const card = c => `<a class="channel-card" href="${channelUrl(c.id)}" style="--art:url('${esc(c.art)}')"><div class="channel-card-inner"><div>${c.logo_url?`<img class="channel-logo" src="${esc(c.logo_url)}" alt="" loading="lazy">`:""}<span class="channel-number">CHANNEL ${esc(c.number)}</span><h3>${esc(c.name)}</h3><p>${esc(c.genre)} · ${esc(c.status)}</p></div><span class="channel-arrow">↗</span></div></a>`;
+  const viewerCountMarkup = c => `<span class="channel-viewers" data-viewer-count="${esc(c.id)}"><i></i><b>—</b> WATCHING NOW</span>`;
+  const card = c => `<a class="channel-card" href="${channelUrl(c.id)}" style="--art:url('${esc(c.art)}')"><div class="channel-card-inner"><div>${c.logo_url?`<img class="channel-logo" src="${esc(c.logo_url)}" alt="" loading="lazy">`:""}<span class="channel-number">CHANNEL ${esc(c.number)}</span><h3>${esc(c.name)}</h3><p>${esc(c.genre)} · ${esc(c.status)}</p>${viewerCountMarkup(c)}</div><span class="channel-arrow">↗</span></div></a>`;
   const player = c => {
     if(c.isLiveInput && c.streamUrl && /^https:\/\//i.test(c.streamUrl)) return `<video id="crtv-stream-player" data-channel="${esc(c.id)}" src="${esc(c.streamUrl)}" controls playsinline preload="metadata"></video>`;
     const scheduledVideo=c.currentProgram?.video_id||"";
@@ -57,7 +58,7 @@
           <div class="raven-signal-stamp"><b>FREE TV</b><span>NO SUBSCRIPTION</span><span>JUST PRESS PLAY</span></div>
         </div>
       </section>
-      ${(()=>{const ranked=[...data.channels].sort((a,b)=>Number(a.number)-Number(b.number)).slice(0,10);return ranked.length?`<section class="top-channels-section" aria-label="Top channels"><div class="rail-heading"><div><span class="top-channels-kicker">CROWRULES TV · THE LINEUP</span><h2>Top Channels</h2><p>Find a channel and jump straight into the action.</p></div><a href="live.html">ALL CHANNELS ›</a></div><div class="top-channels-rail">${ranked.map((c,i)=>`<a class="top-channel-card" href="${channelUrl(c.id)}" aria-label="Rank ${i+1}: ${esc(c.name)}"><span class="top-channel-rank">${String(i+1).padStart(2,"0")}</span><div class="top-channel-art" style="--art:url(&quot;${esc(c.art)}&quot;)"><span class="top-channel-status">${esc(c.status||"EXPLORE")}</span><span class="top-channel-play">▶</span></div><div class="top-channel-info"><b>${esc(c.name)}</b><small>${esc(c.genre||"CrowRules TV")}</small></div></a>`).join("")}</div></section>`:"";})()}
+      ${(()=>{const ranked=[...data.channels].sort((a,b)=>Number(a.number)-Number(b.number)).slice(0,10);return ranked.length?`<section class="top-channels-section" aria-label="Top channels"><div class="rail-heading"><div><span class="top-channels-kicker">CROWRULES TV · THE LINEUP</span><h2>Top Channels</h2><p>Find a channel and jump straight into the action.</p></div><a href="live.html">ALL CHANNELS ›</a></div><div class="top-channels-rail">${ranked.map((c,i)=>`<a class="top-channel-card" href="${channelUrl(c.id)}" aria-label="Rank ${i+1}: ${esc(c.name)}"><span class="top-channel-rank">${String(i+1).padStart(2,"0")}</span><div class="top-channel-art" style="--art:url(&quot;${esc(c.art)}&quot;)"><span class="top-channel-status">${esc(c.status||"EXPLORE")}</span><span class="top-channel-play">▶</span></div><div class="top-channel-info"><b>${esc(c.name)}</b><small>${esc(c.genre||"CrowRules TV")}</small>${viewerCountMarkup(c)}</div></a>`).join("")}</div></section>`:"";})()}
       ${rows("Live TV","Six channels. Local voices. A wider view of the Northwest.",data.channels)}
       ${rows("Continue Watching","Jump back into channels you recently visited.",recent)}
       <section class="rail-section"><div class="rail-heading"><div><h2>Explore the Network</h2><p>Find your next favorite channel.</p></div><a href="on-demand.html">BROWSE ›</a></div><div class="browse-tiles"><a href="guide.html"><span>▦</span><b>TV GUIDE</b><small>See what's on and what's next</small></a><a href="on-demand.html"><span>▶</span><b>ON DEMAND</b><small>Explore featured programming</small></a><a href="live.html"><span>◉</span><b>ALL CHANNELS</b><small>Browse the full lineup</small></a></div></section>
@@ -388,6 +389,31 @@
       finally{missionRefreshRunning=false;}
     },220);
   }
+  let publicViewerCountTimer=null,publicViewerCountBusy=false;
+  async function refreshPublicViewerCounts(){
+    if(!missionClient||publicViewerCountBusy||!["home","live"].includes(page))return;
+    publicViewerCountBusy=true;
+    try{
+      const {data:counts,error}=await missionClient.rpc("crtv_public_current_viewers");
+      if(error)throw error;
+      const map=new Map((counts||[]).map(row=>[row.channel_id,Number(row.viewer_count)||0]));
+      document.querySelectorAll("[data-viewer-count]").forEach(node=>{
+        const count=map.get(node.dataset.viewerCount)||0;
+        const value=node.querySelector("b");
+        if(value)value.textContent=String(count);
+        node.setAttribute("aria-label",count+" current viewers");
+        node.classList.toggle("has-viewers",count>0);
+      });
+    }catch(error){console.warn("Public channel viewer counts unavailable:",error.message);}
+    finally{publicViewerCountBusy=false;}
+  }
+  function startPublicViewerCounts(){
+    if(!["home","live"].includes(page)||publicViewerCountTimer)return;
+    refreshPublicViewerCounts();
+    publicViewerCountTimer=setInterval(refreshPublicViewerCounts,15000);
+    document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshPublicViewerCounts();});
+    window.addEventListener("focus",refreshPublicViewerCounts);
+  }
   function startMissionRealtime(){
     if(!missionClient||missionRealtimeChannel)return;
     const watchedTables=["crtv_channels","crtv_hero_banners","crtv_channel_playlists","crtv_channel_fallbacks","crtv_programs","crtv_playout_schedule","crtv_output_readiness","crtv_broadcast_state","crtv_broadcast_events","crtv_incidents","crtv_broadcast_health_samples","crtv_broadcast_health_daily","crtv_incident_notifications"];
@@ -498,7 +524,7 @@
     });
     document.addEventListener("change",event=>{if(event.target?.id==="epg-day-picker"){epgSelectedDate=event.target.value||localDateKey(new Date());render();}});
   }
-  hydrateFromSupabase().then(async()=>{if(page==="home"){try{await refreshHeroBanners();}catch(heroError){console.warn("Initial homepage hero refresh failed:",heroError);}}}).finally(()=>{render();startMissionRealtime();if(page==="channel")startViewerHeartbeat();});
+  hydrateFromSupabase().then(async()=>{if(page==="home"){try{await refreshHeroBanners();}catch(heroError){console.warn("Initial homepage hero refresh failed:",heroError);}}}).finally(()=>{render();startMissionRealtime();startPublicViewerCounts();if(page==="channel")startViewerHeartbeat();});
   window.addEventListener("focus",()=>{if(page==="home")scheduleMissionRefresh();});
   document.addEventListener("visibilitychange",()=>{if(page==="home"&&!document.hidden)scheduleMissionRefresh();});
 })();
