@@ -454,9 +454,25 @@
     });
     if(!missionPollTimer)missionPollTimer=setInterval(()=>{if(!missionRefreshRunning)scheduleMissionRefresh();},15000);
   }
-  let crtvViewerHeartbeatTimer=null,crtvViewerHeartbeatBusy=false,crtvViewerSession=null;
+  let crtvViewerHeartbeatTimer=null,crtvViewerHeartbeatBusy=false,crtvViewerSession=null,crtvViewerLeaving=false;
+  async function closeViewerSession(){
+    const session=crtvViewerSession;
+    if(!session||!session.sessionId||session.closed)return;
+    session.closed=true;
+    try{sessionStorage.setItem("crtv-viewer-session",JSON.stringify(session));}catch{}
+    const cfg=window.CR_SUPABASE_CONFIG||{};
+    if(!cfg.url||!cfg.anonKey)return;
+    try{
+      // keepalive lets the close request finish while the browser is navigating away.
+      fetch(cfg.url.replace(/\\/$/,"")+"/rest/v1/rpc/crtv_public_close_viewer_session",{
+        method:"POST",keepalive:true,
+        headers:{"Content-Type":"application/json","apikey":cfg.anonKey,"Authorization":"Bearer "+cfg.anonKey},
+        body:JSON.stringify({p_session_id:session.sessionId,p_channel_id:session.channelId})
+      }).catch(error=>console.warn("CrowRules TV viewer session close could not be sent:",error));
+    }catch(error){console.warn("CrowRules TV viewer session close failed:",error);}
+  }
   async function sendViewerHeartbeat(){
-    if(page!=="channel"||crtvViewerHeartbeatBusy||!missionClient)return;
+    if(page!=="channel"||crtvViewerHeartbeatBusy||!missionClient||crtvViewerLeaving)return;
     const channelId=new URLSearchParams(location.search).get("id");
     if(!channelId)return;
     crtvViewerHeartbeatBusy=true;
@@ -465,8 +481,8 @@
       if(!crtvViewerSession){
         try{crtvViewerSession=JSON.parse(sessionStorage.getItem(key)||"null");}catch{}
       }
-      if(!crtvViewerSession||crtvViewerSession.channelId!==channelId||!crtvViewerSession.sessionId){
-        crtvViewerSession={sessionId:crypto.randomUUID(),channelId,startedAt:now.toISOString()};
+      if(!crtvViewerSession||crtvViewerSession.channelId!==channelId||!crtvViewerSession.sessionId||crtvViewerSession.closed){
+        crtvViewerSession={sessionId:crypto.randomUUID(),channelId,startedAt:now.toISOString(),registered:false,closed:false};
         try{sessionStorage.setItem(key,JSON.stringify(crtvViewerSession));}catch{}
       }
       if(!crtvViewerSession.registered){
@@ -487,15 +503,34 @@
       });
       if(error)console.warn("CrowRules TV viewer heartbeat was not recorded:",error.message);
     }catch(error){console.warn("CrowRules TV viewer heartbeat failed:",error);}
-    finally{crtvViewerHeartbeatBusy=false;}
+    finally{
+      crtvViewerHeartbeatBusy=false;
+      if(crtvViewerLeaving)closeViewerSession();
+    }
   }
   function startViewerHeartbeat(){
     if(page!=="channel"||crtvViewerHeartbeatTimer)return;
+    crtvViewerLeaving=false;
     sendViewerHeartbeat();
     crtvViewerHeartbeatTimer=setInterval(sendViewerHeartbeat,15000);
-    document.addEventListener("visibilitychange",sendViewerHeartbeat);
+    document.addEventListener("visibilitychange",()=>{if(!document.hidden)sendViewerHeartbeat();});
     window.addEventListener("focus",sendViewerHeartbeat);
-    window.addEventListener("pageshow",sendViewerHeartbeat);
+    window.addEventListener("pageshow",event=>{
+      if(event.persisted){
+        crtvViewerSession=null;
+        try{sessionStorage.removeItem("crtv-viewer-session");}catch{}
+        crtvViewerLeaving=false;
+        sendViewerHeartbeat();
+      }
+    });
+    window.addEventListener("pagehide",()=>{
+      crtvViewerLeaving=true;
+      if(!crtvViewerHeartbeatBusy)closeViewerSession();
+    });
+    window.addEventListener("beforeunload",()=>{
+      crtvViewerLeaving=true;
+      if(!crtvViewerHeartbeatBusy)closeViewerSession();
+    });
   }
   async function hydrateFromSupabase(){
     const cfg=window.CR_SUPABASE_CONFIG||{};
