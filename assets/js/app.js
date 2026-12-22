@@ -365,7 +365,7 @@
   }
   function startMissionRealtime(){
     if(!missionClient||missionRealtimeChannel)return;
-    const watchedTables=["crtv_channels","crtv_channel_playlists","crtv_channel_fallbacks","crtv_programs","crtv_playout_schedule","crtv_output_readiness","crtv_broadcast_state","crtv_broadcast_events","crtv_incidents","crtv_broadcast_health_samples","crtv_broadcast_health_daily","crtv_incident_notifications"];
+    const watchedTables=["crtv_channels","crtv_hero_banners","crtv_channel_playlists","crtv_channel_fallbacks","crtv_programs","crtv_playout_schedule","crtv_output_readiness","crtv_broadcast_state","crtv_broadcast_events","crtv_incidents","crtv_broadcast_health_samples","crtv_broadcast_health_daily","crtv_incident_notifications"];
     let channel=missionClient.channel("crtv-public-channel-live-updates");
     watchedTables.forEach(table=>{
       channel=channel.on("postgres_changes",{event:"*",schema:"public",table},payload=>{
@@ -387,7 +387,7 @@
       const client=missionClient||(missionClient=window.supabase.createClient(cfg.url,cfg.anonKey));
       const {data:rows,error}=await client.from("crtv_channels").select("id,channel_number,name,genre,description,playlist_id,video_id,stream_url,artwork_url,logo_url,is_featured,is_active,sort_order").eq("is_active",true).order("sort_order").order("channel_number");
       if(error)throw error;
-      const {data:heroRows,error:heroError}=await client.from("crtv_hero_banners").select("id,channel_id,eyebrow,title,description,image_url,cta_label,cta_url,secondary_cta_label,secondary_cta_url,display_order").eq("is_active",true).order("display_order").order("created_at");
+      const {data:heroRows,error:heroError}=await client.from("crtv_hero_banners").select("id,channel_id,eyebrow,title,description,image_url,cta_label,cta_url,secondary_cta_label,secondary_cta_url,display_order,starts_at,ends_at").eq("is_active",true).or("starts_at.is.null,starts_at.lte."+new Date().toISOString()).or("ends_at.is.null,ends_at.gt."+new Date().toISOString()).order("display_order").order("created_at");
       data.heroBanners=heroError?[]:(heroRows||[]).filter(b=>!b.channel_id||(rows||[]).some(channel=>channel.id===b.channel_id));if(heroError)console.warn("Homepage hero banners could not be loaded:",heroError.message);
       if(!rows?.length){data.channels=[];data.schedule=[];data.featuredPrograms=[];data.missionControlConnected=true;return;}
       const {data:playlistRows,error:playlistError}=await client.from("crtv_channel_playlists").select("channel_id,title,playlist_id,sort_order").order("sort_order").order("created_at");
@@ -407,6 +407,9 @@
         const isLiveInput=stateName==="on_air"&&heartbeatFresh&&detail.is_live_input===true;
         return {id:row.id,number:String(row.channel_number).padStart(3,"0"),name:row.name,genre:row.genre||"Programming",description:row.description||"",playlistId:row.playlist_id||"",videoId:row.video_id||"",streamUrl:isLiveInput?(liveUrl||row.stream_url||""):"",isLiveInput,art:row.artwork_url||fallback.art||"",accent:fallback.accent||"#a83a45",status:stateName==="on_air"?"ON AIR":stateName==="fallback"?"NETWORK FALLBACK":row.playlist_id?"PLAYLIST CONNECTED":"SOURCE NOT SET",is_featured:!!row.is_featured,logo_url:row.logo_url||"",playlists:playlistMap.get(row.id)||[],broadcastStatus:stateName,heartbeat_at:state.heartbeat_at||null,stream_checked_at:state.stream_checked_at||null,stream_ok:state.stream_ok,last_error:state.last_error||""};
       });
+      // Channel-linked hero slides follow the current Channel Management record.
+      const channelById=new Map(data.channels.map(item=>[item.id,item]));
+      data.heroBanners=(data.heroBanners||[]).map(banner=>{const linked=banner.channel_id?channelById.get(banner.channel_id):null;return linked?{...banner,title:linked.name||banner.title,description:linked.description||banner.description,image_url:linked.art||banner.image_url,eyebrow:banner.eyebrow||("CHANNEL "+linked.number+" · "+(linked.genre||"CROWRULES TV"))}:banner;});
       const {data:programs,error:programError}=await client.from("crtv_programs").select("id,title,description,starts_at,ends_at,channel_id,is_featured,is_published,video_id,duration_seconds").eq("is_published",true).gte("ends_at",new Date().toISOString()).order("starts_at").limit(1000);
       if(programError)console.warn("Published programming could not be loaded:",programError.message);
       data.schedule=programs||[];
