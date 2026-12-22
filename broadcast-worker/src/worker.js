@@ -1,0 +1,175 @@
+import { createClient } from "@supabase/supabase-js";
+import { S3Client, PutObjectCommand, ListObjectsV2Command, DeleteObjectsCommand } from "@aws-sdk/client-s3";
+import { spawn } from "node:child_process";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import crypto from "node:crypto";
+
+const required = ["SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","R2_ACCOUNT_ID","R2_ACCESS_KEY_ID","R2_SECRET_ACCESS_KEY","R2_BUCKET","R2_PUBLIC_BASE_URL"];
+for (const name of required) if (!process.env[name]) throw new Error(`Missing required environment variable: ${name}`);
+
+const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
+  auth: { persistSession: false, autoRefreshToken: false }
+});
+const s3 = new S3Client({
+  region: "auto",
+  endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+  credentials: { accessKeyId: process.env.R2_ACCESS_KEY_ID, secretAccessKey: process.env.R2_SECRET_ACCESS_KEY }
+});
+const workerId = process.env.RENDER_INSTANCE_ID || `crtv-${os.hostname()}-${crypto.randomUUID().slice(0,8)}`;
+const version = "3.0.0";
+const root = process.env.PLAYOUT_DIR || "/tmp/crtv-playout";
+const pollMs = Number(process.env.POLL_INTERVAL_MS || 10000);
+const states = new Map();
+let stopping = false;
+
+const log = (level, message, details={}) => console[level === "error" ? "error" : "log"](JSON.stringify({at:new Date().toISOString(),level,message,...details}));
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const safe = value => String(value).replace(/[^a-zA-Z0-9_-]/g,"-").slice(0,80);
+const publicUrl = channelId => `${process.env.R2_PUBLIC_BASE_URL.replace(/\/$/,"")}/channels/${channelId}/index.m3u8`;
+
+function youtubeKey(channelId) {
+  const envName = `YOUTUBE_STREAM_KEY_${channelId.toUpperCase().replace(/[^A-Z0-9]/g,"_")}`;
+  return process.env[envName] || "";
+}
+function sourceUrl(item) {
+  if (item.source_type === "direct_media" || item.source_type === "live_input") {
+    if (!/^https?:\/\//i.test(item.source_id)) throw new Error("Source must be an authorized HTTPS media or live-input URL.");
+    return item.source_id;
+  }
+  throw new Error(`Source type ${item.source_type} is not a supported ingest source. Use an authorized direct_media URL or live_input URL; YouTube IDs/playlists are not downloadable playout inputs.`);
+}
+async function record(channelId, patch, event) {
+  const { error } = await supabase.from("crtv_broadcast_state").upsert({
+    channel_id:channelId, worker_id:workerId, worker_version:version, heartbeat_at:new Date().toISOString(),
+    updated_at:new Date().toISOString(), ...patch
+  }, { onConflict:"channel_id" });
+  if (error) throw error;
+  if (event) await supabase.from("crtv_broadcast_events").insert({
+    channel_id:channelId,event_type:event.type,severity:event.severity || "info",message:event.message,details:event.details || {}
+  });
+}
+function ffmpegArgs(input, output, hls=false) {
+  const args=["-hide_banner","-loglevel","warning","-re","-i",input,"-map","0:v:0?","-map","0:a:0?","-c:v","libx264","-preset",process.env.X264_PRESET || "veryfast","-tune","zerolatency","-pix_fmt","yuv420p","-g","120","-keyint_min","120","-sc_threshold","0","-c:a","aac","-b:a","128k","-ar","48000","-f",hls?"hls":"flv"];
+  if (hls) args.push("-hls_time","6","-hls_list_size","10","-hls_flags","delete_segments+append_list+independent_segments","-hls_segment_filename",path.join(output,"segment_%06d.ts"),path.join(output,"index.m3u8"));
+  else args.push(output);
+  return args;
+}
+function startFfmpeg(input, output, hls=false) {
+  const args=ffmpegArgs(input,output,hls);
+  const child=spawn("ffmpeg",args,{stdio:["ignore","ignore","pipe"]});
+  child.stderr.on("data",b=>log("warn","ffmpeg",{tail:b.toString().trim().slice(-500)}));
+  return child;
+}
+async function uploadFile(file,key,contentType,cacheControl) {
+  const body=await fs.readFile(file);
+  await s3.send(new PutObjectCommand({Bucket:process.env.R2_BUCKET,Key:key,Body:body,ContentType:contentType,CacheControl:cacheControl}));
+}
+async function publishHls(channelId, dir) {
+  const names=(await fs.readdir(dir)).filter(n=>n.endsWith(".ts")).sort();
+  for (const name of names) await uploadFile(path.join(dir,name),`channels/${channelId}/${name}`,"video/mp2t","public, max-age=31536000, immutable");
+  const manifest=path.join(dir,"index.m3u8");
+  try { await fs.access(manifest); } catch { return false; }
+  await uploadFile(manifest,`channels/${channelId}/index.m3u8`,"application/vnd.apple.mpegurl","public, max-age=2, s-maxage=2");
+  return true;
+}
+async function stopProcess(proc) {
+  if (!proc || proc.exitCode !== null) return;
+  proc.kill("SIGTERM");
+  await Promise.race([new Promise(resolve=>proc.once("exit",resolve)),sleep(8000)]);
+  if (proc.exitCode === null) proc.kill("SIGKILL");
+}
+async function clearChannel(channelId) {
+  const state=states.get(channelId);
+  if (!state) return;
+  state.active=false;
+  await stopProcess(state.hls);
+  await stopProcess(state.rtmp);
+  if (state.publisher) clearInterval(state.publisher);
+  states.delete(channelId);
+}
+async function launch(channel, item, isFallback=false) {
+  const channelId=channel.id;
+  await clearChannel(channelId);
+  const input=sourceUrl(item);
+  const key=youtubeKey(channelId);
+  if (!key) throw new Error(`Missing authorized YouTube Live key: YOUTUBE_STREAM_KEY_${channelId.toUpperCase().replace(/[^A-Z0-9]/g,"_")}`);
+  const dir=path.join(root,safe(channelId));
+  await fs.rm(dir,{recursive:true,force:true});
+  await fs.mkdir(dir,{recursive:true});
+  const hls=startFfmpeg(input,dir,true);
+  const rtmp=startFfmpeg(input,`rtmp://a.rtmp.youtube.com/live2/${key}`,false);
+  const current={itemId:item.id,title:item.title,hls,rtmp,dir,active:true,isFallback};
+  states.set(channelId,current);
+  const onExit=(name)=>code=>{
+    if(current.active && !stopping) log("error","ffmpeg process exited",{channelId,name,code});
+  };
+  hls.once("exit",onExit("hls")); rtmp.once("exit",onExit("youtube"));
+  current.publisher=setInterval(()=>publishHls(channelId,dir).catch(e=>log("error","R2 upload failed",{channelId,error:e.message})),3000);
+  await record(channelId,{
+    status:"starting",current_playout_id:item.id || null,current_title:item.title,
+    stream_checked_at:new Date().toISOString(),stream_ok:null,
+    stream_detail:JSON.stringify({youtube:"starting",hls:"starting",hls_url:publicUrl(channelId),fallback:isFallback}),
+    last_error:null
+  },{type:"playout_started",message:`Starting ${isFallback?"fallback":"scheduled"} item: ${item.title}`,details:{source_type:item.source_type}});
+}
+async function syncChannel(channel) {
+  const channelId=channel.id;
+  const now=new Date().toISOString();
+  const {data:items,error}=await supabase.from("crtv_playout_schedule").select("*")
+    .eq("channel_id",channelId).eq("enabled",true).lte("starts_at",now).gt("ends_at",now)
+    .order("priority",{ascending:true}).order("starts_at",{ascending:true}).limit(1);
+  if (error) throw error;
+  const item=items?.[0] || null;
+  const existing=states.get(channelId);
+  if (!item) {
+    if (channel.fallback_enabled && channel.fallback_source_type && channel.fallback_source_id) {
+      const fallback={id:null,title:`${channel.name} · Network Fallback`,source_type:channel.fallback_source_type,source_id:channel.fallback_source_id};
+      if (!existing?.isFallback) await launch(channel,fallback,true);
+      return;
+    }
+    if (existing) await clearChannel(channelId);
+    await record(channelId,{status:"offline",current_playout_id:null,current_title:null,stream_checked_at:now,stream_ok:false,stream_detail:"No active schedule item or enabled fallback.",last_error:null});
+    return;
+  }
+  if (existing?.itemId===item.id && existing.hls?.exitCode===null && existing.rtmp?.exitCode===null) return;
+  await launch(channel,item,false);
+}
+async function heartbeat() {
+  const {data:channels,error}=await supabase.from("crtv_channels").select("id,name,is_active,fallback_source_type,fallback_source_id,fallback_enabled").eq("is_active",true);
+  if (error) throw error;
+  for (const channel of channels || []) {
+    try {
+      await syncChannel(channel);
+      const state=states.get(channel.id);
+      if (state) {
+        const hlsOk=state.hls.exitCode===null, youtubeOk=state.rtmp.exitCode===null;
+        const manifest=await fs.access(path.join(state.dir,"index.m3u8")).then(()=>true).catch(()=>false);
+        const ok=hlsOk && youtubeOk && manifest;
+        await record(channel.id,{
+          status:ok?(state.isFallback?"fallback":"on_air"):"degraded",
+          stream_checked_at:new Date().toISOString(),stream_ok:ok,
+          stream_detail:JSON.stringify({youtube:youtubeOk?"process_running":"process_stopped",hls:manifest?"manifest_present":"waiting_for_manifest",hls_url:publicUrl(channel.id),fallback:state.isFallback}),
+          last_error:ok?null:"One or more output processes are not healthy."
+        });
+      }
+    } catch (error) {
+      log("error","channel sync failed",{channelId:channel.id,error:error.message});
+      await record(channel.id,{status:"error",stream_checked_at:new Date().toISOString(),stream_ok:false,last_error:error.message},
+        {type:"channel_error",severity:"error",message:error.message});
+    }
+  }
+}
+async function main() {
+  await fs.mkdir(root,{recursive:true});
+  log("info","CrowRules TV broadcast worker starting",{workerId,version});
+  while(!stopping) {
+    try { await heartbeat(); } catch(error) { log("error","worker heartbeat failed",{error:error.message}); }
+    await sleep(pollMs);
+  }
+  for (const channelId of states.keys()) await clearChannel(channelId);
+}
+process.on("SIGTERM",()=>{stopping=true;});
+process.on("SIGINT",()=>{stopping=true;});
+main().catch(error=>{log("error","fatal worker error",{error:error.message});process.exit(1);});
