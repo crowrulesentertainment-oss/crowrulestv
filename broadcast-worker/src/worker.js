@@ -110,7 +110,6 @@ async function clearChannel(channelId) {
   if (state.publisher) clearInterval(state.publisher);
   states.delete(channelId);
   uploadedSegments.delete(state.dir);
-  uploadedSegments.delete(state.dir);
 }
 async function launch(channel, item, isFallback=false) {
   const channelId=channel.id;
