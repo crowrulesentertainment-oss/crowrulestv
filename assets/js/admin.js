@@ -9,7 +9,7 @@ const allowed=user=>["network_admin","network_owner"].includes(user?.app_metadat
 const showDashboard=on=>{$("#login-panel").classList.toggle("hidden",on);$("#dashboard").classList.toggle("hidden",!on);};
 async function loadChannels(){
  const {data,error}=await client.from("crtv_channels").select("*").order("channel_number");
- if(error)throw error;channels=data||[];
+ if(error)throw error;\n const {data:fallbackRows,error:fallbackError}=await client.from("crtv_channel_fallbacks").select("channel_id,source_type,source_url,enabled");\n if(fallbackError)throw fallbackError;\n const fallbackById=new Map((fallbackRows||[]).map(row=>[row.channel_id,row]));\n channels=(data||[]).map(channel=>{const fallback=fallbackById.get(channel.id);return {...channel,fallback_source_type:fallback?.source_type||"",fallback_source_id:fallback?.source_url||"",fallback_enabled:!!fallback?.enabled};});
  $("#stat-channels").textContent=channels.length;
  $("#stat-playlists").textContent=channels.filter(c=>c.playlist_id).length;
  $("#program-channel").innerHTML=channels.map(c=>`<option value="${esc(c.id)}">${esc(c.channel_number)} · ${esc(c.name)}</option>`).join("");
@@ -21,9 +21,17 @@ async function saveChannel(event){
  const card=event.currentTarget.closest(".channel-editor"),id=card.dataset.id,payload={};
  card.querySelectorAll("[data-field]").forEach(el=>payload[el.dataset.field]=el.type==="checkbox"?el.checked:el.value.trim());
  if(payload.fallback_source_id&&!/^https:\/\//i.test(payload.fallback_source_id)){notice("Fallback source must be an HTTPS URL.","error");return;}
+ const fallback={source_type:payload.fallback_source_type,source_url:payload.fallback_source_id,enabled:payload.fallback_enabled};
+ delete payload.fallback_source_type;delete payload.fallback_source_id;delete payload.fallback_enabled;
+ if(fallback.source_url&&!fallback.source_type){notice("Choose a fallback source type.","error");return;}
+ if(fallback.enabled&&!fallback.source_url){notice("Add an HTTPS fallback URL before enabling fallback.","error");return;}
  const {error}=await client.from("crtv_channels").update(payload).eq("id",id);
  if(error){notice("Could not save channel: "+error.message,"error");return;}
- notice("Channel saved successfully.","ok");await loadChannels();
+ let fallbackResult;
+ if(fallback.source_url) fallbackResult=await client.from("crtv_channel_fallbacks").upsert({channel_id:id,source_type:fallback.source_type,source_url:fallback.source_url,enabled:fallback.enabled,updated_at:new Date().toISOString()},{onConflict:"channel_id"});
+ else fallbackResult=await client.from("crtv_channel_fallbacks").delete().eq("channel_id",id);
+ if(fallbackResult?.error){notice("Channel details saved, but fallback settings failed: "+fallbackResult.error.message,"error");return;}
+ notice("Channel and private fallback settings saved.","ok");await loadChannels();
 }
 async function loadPrograms(){
  const {data,error}=await client.from("crtv_programs").select("id,title,starts_at,ends_at,channel_id,is_featured,crtv_channels(name,channel_number)").order("starts_at").limit(30);
