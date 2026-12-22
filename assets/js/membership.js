@@ -32,7 +32,7 @@
       try{
         if(signup){
           const display=String(fd.get("display_name")||"").trim();
-          const {data,error}=await client.auth.signUp({email,password,options:{data:{display_name:display||email.split("@")[0],username:email.split("@")[0]}}});
+          const {data,error}=await client.auth.signUp({email,password,options:{emailRedirectTo:new URL("membership.html",location.href).href,data:{display_name:display||email.split("@")[0],username:email.split("@")[0]}}});
           if(error)throw error;
           if(data.session){await ensureMembership();await dashboard();}
           else message("Account created. Check your email for the confirmation link, then return here and sign in.","success");
@@ -82,7 +82,7 @@
   }
   async function start(){
     try{
-      const {data:{session}}=await client.auth.getSession();
+      const {data:{session},error:sessionError}=await client.auth.getSession();if(sessionError)throw sessionError;
       if(session){try{await ensureMembership();await dashboard();}catch(err){message(err.message,"error");}}
       else authView("signup");
       client.auth.onAuthStateChange((_event,session)=>{if(!session)authView("signin");});
