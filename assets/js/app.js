@@ -409,7 +409,7 @@
       });
       // Channel-linked hero slides follow the current Channel Management record.
       const channelById=new Map(data.channels.map(item=>[item.id,item]));
-      data.heroBanners=(data.heroBanners||[]).map(banner=>{const linked=banner.channel_id?channelById.get(banner.channel_id):null;return linked?{...banner,title:linked.name||banner.title,description:linked.description||banner.description,image_url:linked.art||banner.image_url,eyebrow:banner.eyebrow||("CHANNEL "+linked.number+" · "+(linked.genre||"CROWRULES TV"))}:banner;});
+      data.heroBanners=(data.heroBanners||[]).map(banner=>{const linked=banner.channel_id?channelById.get(banner.channel_id):null;return linked?{...banner,title:banner.title||linked.name,description:banner.description||linked.description,image_url:banner.image_url||linked.art,eyebrow:banner.eyebrow||("CHANNEL "+linked.number+" · "+(linked.genre||"CROWRULES TV"))}:banner;});
       const {data:programs,error:programError}=await client.from("crtv_programs").select("id,title,description,starts_at,ends_at,channel_id,is_featured,is_published,video_id,duration_seconds").eq("is_published",true).gte("ends_at",new Date().toISOString()).order("starts_at").limit(1000);
       if(programError)console.warn("Published programming could not be loaded:",programError.message);
       data.schedule=programs||[];
