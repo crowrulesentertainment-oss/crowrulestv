@@ -15,9 +15,9 @@
   };
   const home = () => {
     const hero = channel("tacoma-nights");
-    return `${nav()}<main class="page-wrap"><section class="hero"><div class="hero-bg" style="background-image:url('https://images.unsplash.com/photo-1519608487953-e999c86e7455?auto=format&fit=crop&w=2200&q=90')"></div><div class="hero-content"><div class="eyebrow"><i class="live-dot"></i> THE 253 HAS A CHANNEL · TACOMA, WASHINGTON</div><h1>YOUR CITY.<br>YOUR STORIES.<br><span>YOUR TV.</span></h1><p>Discover the people, conversations, culture and places that make Tacoma and the Pacific Northwest one of a kind. Free to watch. Built around the community.</p><div class="actions"><a class="btn-primary" href="${channelUrl(hero.id)}">▶ Watch Tacoma Nights</a><a class="btn-secondary" href="guide.html">Explore Channel Guide</a></div></div></section><div class="notice">PLAYLIST-FIRST NETWORK LAUNCH · Six channel destinations are ready. YouTube playlist sources can be connected in Network Mission Control. Continuous 24/7 playout is planned for a future phase.</div><section class="section"><div class="section-head"><div><h2>Live TV · Six channels</h2><p>Choose a channel and explore its programming.</p></div><a class="text-link" href="live.html">All channels ↗</a></div><div class="channel-grid">${data.channels.map(card).join("")}</div></section><section class="section"><div class="section-head"><div><h2>Featured on the network</h2><p>Flagship shows and regional programming.</p></div><a class="text-link" href="on-demand.html">Browse on demand ↗</a></div><div class="feature-grid"><a class="feature-card" href="${channelUrl("tacoma-nights")}"><img src="${esc(hero.art)}" alt="Tacoma Nights feature scenery" loading="lazy"><div class="feature-copy"><span class="eyebrow">CHANNEL 001 · FLAGSHIP</span><h3>TACOMA NIGHTS</h3><p>Community · Culture · Real-life conversations</p></div></a><a class="feature-card" href="${channelUrl("back-deck-live")}"><img src="${esc(channel("back-deck-live").art)}" alt="Back Deck Live feature scenery" loading="lazy"><div class="feature-copy"><span class="eyebrow">CHANNEL 002</span><h3>BACK DECK LIVE</h3><p>Guest conversations and community topics</p></div></a></div></section></main>${footer()}`;
+    return `${nav()}<main class="page-wrap"><section class="hero"><div class="hero-bg" style="background-image:url('https://images.unsplash.com/photo-1519608487953-e999c86e7455?auto=format&fit=crop&w=2200&q=90')"></div><div class="hero-content"><div class="eyebrow"><i class="live-dot"></i> THE 253 HAS A CHANNEL · TACOMA, WASHINGTON</div><h1>YOUR CITY.<br>YOUR STORIES.<br><span>YOUR TV.</span></h1><p>Discover the people, conversations, culture and places that make Tacoma and the Pacific Northwest one of a kind. Free to watch. Built around the community.</p><div class="actions"><a class="btn-primary" href="${channelUrl(hero.id)}">▶ Watch Tacoma Nights</a><a class="btn-secondary" href="guide.html">Explore Channel Guide</a></div></div></section><div class="notice">PLAYLIST-FIRST NETWORK LAUNCH · Six channel destinations are ready. YouTube playlist sources can be connected in Network Mission Control. Continuous 24/7 playout is planned for a future phase.</div><section class="section"><div class="section-head"><div><h2>Live TV · Six channels</h2><p>Choose a channel and explore its programming.</p></div><a class="text-link" href="live.html">All channels ↗</a></div><div class="channel-grid">${data.channels.map(card).join("")}</div></section><section class="section" id="recent-section"><div class="section-head"><div><h2>Pick up where you left off</h2><p>Your recently watched channels on this device.</p></div></div><div class="channel-grid" id="recent-channels"></div></section><section class="section"><div class="section-head"><div><h2>Featured on the network</h2><p>Flagship shows and regional programming.</p></div><a class="text-link" href="on-demand.html">Browse on demand ↗</a></div><div class="feature-grid"><a class="feature-card" href="${channelUrl("tacoma-nights")}"><img src="${esc(hero.art)}" alt="Tacoma Nights feature scenery" loading="lazy"><div class="feature-copy"><span class="eyebrow">CHANNEL 001 · FLAGSHIP</span><h3>TACOMA NIGHTS</h3><p>Community · Culture · Real-life conversations</p></div></a><a class="feature-card" href="${channelUrl("back-deck-live")}"><img src="${esc(channel("back-deck-live").art)}" alt="Back Deck Live feature scenery" loading="lazy"><div class="feature-copy"><span class="eyebrow">CHANNEL 002</span><h3>BACK DECK LIVE</h3><p>Guest conversations and community topics</p></div></a></div></section></main>${footer()}`;
   };
-  const live = () => `${nav()}<main class="page-wrap"><section class="section"><div class="eyebrow"><i class="live-dot"></i> CROWRULES TV NETWORK</div><div class="section-head"><div><h2>Live TV</h2><p>Six channel destinations. Select a channel to open its player and playlist.</p></div></div><div class="channel-grid">${data.channels.map(card).join("")}</div><div class="notice">A YouTube playlist embed plays the playlist sequence, not a guaranteed continuous broadcast. True 24/7 channels will require dedicated playout and a continuous live stream.</div></section></main>${footer()}`;
+  const live = () => `${nav()}<main class="page-wrap"><section class="section"><div class="eyebrow"><i class="live-dot"></i> CROWRULES TV NETWORK</div><div class="section-head"><div><h2>Live TV</h2><p>Find a channel, browse by genre or save your favorites for next time.</p></div><span class="eyebrow">6 CHANNELS · FREE TO WATCH</span></div><div class="live-tools"><input id="channel-search" type="search" placeholder="Search channels, shows or genres…" aria-label="Search channels"><select id="genre-filter" aria-label="Filter channels by genre"><option value="all">All genres</option>${[...new Set(data.channels.map(c=>c.genre))].map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join("")}</select><button class="filter-chip active" id="favorites-filter" type="button">♡ Favorites</button></div><div class="channel-grid" id="live-channel-grid">${data.channels.map(card).join("")}</div><p class="live-count" id="live-count">Showing ${data.channels.length} channels</p><div class="notice">A YouTube playlist embed plays the playlist sequence, not a guaranteed continuous broadcast. True 24/7 channels will require dedicated playout and a continuous live stream.</div></section></main>${footer()}`;
   const guide = () => {
     const hasSchedule=Array.isArray(data.schedule)&&data.schedule.length>0;
     const headers=["UPCOMING 1","UPCOMING 2","UPCOMING 3","UPCOMING 4"];
@@ -36,13 +36,54 @@
     const id = new URLSearchParams(location.search).get("id");
     const c = data.channels.find(x=>x.id===id);
     if(!c){return `${nav()}<main class="section"><div class="empty">Channel not found. <a class="text-link" href="live.html">Browse all channels ↗</a></div></main>${footer()}`;}
-    return `${nav()}<main class="page-wrap"><section class="player-layout"><div><div class="player-shell"><div class="player-frame">${player(c)}</div><div class="player-meta"><span class="eyebrow">CHANNEL ${esc(c.number)} · ${esc(c.genre)}</span><h1>${esc(c.name)}</h1><p>${esc(c.description)}</p></div></div><div class="actions"><a class="btn-secondary" href="live.html">← All channels</a><a class="btn-secondary" href="guide.html">View channel guide</a></div></div><aside class="side-panel"><h3>CHANNEL SURF</h3>${data.channels.filter(x=>x.id!==c.id).map(x=>`<a class="now-row" href="${channelUrl(x.id)}"><span style="color:${x.accent};font-weight:800">${x.number}</span><span><b>${esc(x.name)}</b><small>${esc(x.genre)}</small></span></a>`).join("")}</aside></section></main>${footer()}`;
+    return `${nav()}<main class="page-wrap"><section class="player-layout"><div><div class="player-shell"><div class="player-frame">${player(c)}</div><div class="player-meta"><span class="eyebrow">CHANNEL ${esc(c.number)} · ${esc(c.genre)}</span><h1>${esc(c.name)}</h1><p>${esc(c.description)}</p></div></div><div class="player-actions"><button class="btn-secondary" id="favorite-current" type="button">♡ Add to favorites</button><a class="btn-secondary" href="live.html">← All channels</a><a class="btn-secondary" href="guide.html">View channel guide</a><span class="player-shortcut">Tip: use channel surf to jump between network channels.</span></div></div><aside class="side-panel"><h3>CHANNEL SURF</h3><div id="channel-surf-controls" class="channel-surf-controls"></div>${data.channels.filter(x=>x.id!==c.id).map(x=>`<a class="now-row" href="${channelUrl(x.id)}"><span style="color:${x.accent};font-weight:800">${x.number}</span><span><b>${esc(x.name)}</b><small>${esc(x.genre)}</small></span></a>`).join("")}</aside></section></main>${footer()}`;
   };
   const render = () => {
     const app=$("#app");
     app.innerHTML = page==="live"?live():page==="guide"?guide():page==="ondemand"?ondemand():page==="channel"?channelPage():home();
     $("#menu-toggle")?.addEventListener("click",()=>$("#main-nav")?.classList.toggle("open"));
+    enhance();
   };
+  const readStore=(key,fallback=[])=>{try{return JSON.parse(localStorage.getItem(key)||"null")||fallback;}catch{return fallback;}};
+  const writeStore=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));}catch{}};
+  function enhance(){
+    const favorites=readStore("crtv-favorites",[]);
+    const recent=readStore("crtv-recent",[]);
+    const liveGrid=$("#live-channel-grid");
+    const search=$("#channel-search");
+    const genre=$("#genre-filter");
+    const favFilter=$("#favorites-filter");
+    let onlyFavorites=false;
+    const paint=()=>{
+      if(!liveGrid)return;
+      const q=(search?.value||"").trim().toLowerCase(),g=genre?.value||"all";
+      const filtered=data.channels.filter(c=>(g==="all"||c.genre===g)&&(!onlyFavorites||favorites.includes(c.id))&&(!q||[c.name,c.genre,c.description,c.number].join(" ").toLowerCase().includes(q)));
+      liveGrid.innerHTML=filtered.map(c=>card(c).replace('class="channel-card"',`class="channel-card ${favorites.includes(c.id)?"is-favorite":""}"`)).join("")||'<div class="empty">No channels match. Try another search or genre.</div>';
+      $("#live-count").textContent=`Showing ${filtered.length} of ${data.channels.length} channels`;
+    };
+    search?.addEventListener("input",paint);genre?.addEventListener("change",paint);
+    favFilter?.addEventListener("click",()=>{onlyFavorites=!onlyFavorites;favFilter.classList.toggle("active",onlyFavorites);favFilter.textContent=onlyFavorites?"♥ Favorites only":"♡ Favorites";paint();});
+    const id=new URLSearchParams(location.search).get("id"),current=data.channels.find(c=>c.id===id);
+    if(current){
+      writeStore("crtv-recent",[id,...recent.filter(x=>x!==id)].slice(0,6));
+      const button=$("#favorite-current");
+      const sync=()=>{const active=readStore("crtv-favorites",[]).includes(id);if(button){button.textContent=active?"♥ Saved to favorites":"♡ Add to favorites";button.classList.toggle("is-saved",active);}};
+      sync();
+      button?.addEventListener("click",()=>{let list=readStore("crtv-favorites",[]);list=list.includes(id)?list.filter(x=>x!==id):[id,...list];writeStore("crtv-favorites",list);sync();});
+    }
+    const recentWrap=$("#recent-channels");
+    if(recentWrap){
+      const items=recent.map(x=>data.channels.find(c=>c.id===x)).filter(Boolean);
+      recentWrap.innerHTML=items.length?items.map(card).join(""):'<p class="muted">Your recently watched channels will appear here.</p>';
+    }
+    if(current){
+      const idx=data.channels.findIndex(c=>c.id===id);
+      const prev=data.channels[(idx-1+data.channels.length)%data.channels.length],next=data.channels[(idx+1)%data.channels.length];
+      const surf=$("#channel-surf-controls");
+      if(surf)surf.innerHTML=`<a class="surf-button" href="${channelUrl(prev.id)}">‹ Previous <b>${esc(prev.name)}</b></a><a class="surf-button" href="${channelUrl(next.id)}">Next <b>${esc(next.name)} ›</b></a>`;
+      document.addEventListener("keydown",e=>{if(["INPUT","TEXTAREA","SELECT"].includes(document.activeElement?.tagName))return;if(e.key==="ArrowRight")location.href=channelUrl(next.id);if(e.key==="ArrowLeft")location.href=channelUrl(prev.id);});
+    }
+  }
   async function hydrateFromSupabase(){
     const cfg=window.CR_SUPABASE_CONFIG||{};
     if(!window.supabase?.createClient||!cfg.url||!cfg.anonKey)return;
