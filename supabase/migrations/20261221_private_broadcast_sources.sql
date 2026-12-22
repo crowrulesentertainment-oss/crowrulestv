@@ -10,7 +10,7 @@ create table if not exists public.crtv_channel_fallbacks (
   constraint crtv_fallback_https check (source_url ~* '^https://')
 );
 
-do $
+do $$
 begin
   if exists (
     select 1 from information_schema.columns
@@ -29,7 +29,7 @@ begin
         updated_at=now()
     $migration$;
   end if;
-end $;
+end $$;
 
 alter table public.crtv_channel_fallbacks enable row level security;
 revoke all on public.crtv_channel_fallbacks from anon;
