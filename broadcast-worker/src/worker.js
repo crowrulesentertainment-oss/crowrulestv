@@ -120,8 +120,9 @@ async function launch(channel, item, isFallback=false) {
   const dir=path.join(root,`${safe(channelId)}-${Date.now()}`);
   await fs.rm(dir,{recursive:true,force:true});
   await fs.mkdir(dir,{recursive:true});
-  const hls=startFfmpeg(input,dir,true);
-  const rtmp=startFfmpeg(input,`rtmp://a.rtmp.youtube.com/live2/${key}`,false);
+  const loop=item.source_type==="direct_media";
+  const hls=startFfmpeg(input,dir,true,loop);
+  const rtmp=startFfmpeg(input,`rtmp://a.rtmp.youtube.com/live2/${key}`,false,loop);
   const current={itemId:item.id,title:item.title,hls,rtmp,dir,active:true,isFallback};
   states.set(channelId,current);
   const onExit=(name)=>code=>{
