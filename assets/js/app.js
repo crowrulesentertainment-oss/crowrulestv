@@ -43,6 +43,7 @@
     app.innerHTML = page==="live"?live():page==="guide"?guide():page==="ondemand"?ondemand():page==="channel"?channelPage():home();
     $("#menu-toggle")?.addEventListener("click",()=>$("#main-nav")?.classList.toggle("open"));
     enhance();
+    broadcastOps();
   };
   const readStore=(key,fallback=[])=>{try{return JSON.parse(localStorage.getItem(key)||"null")||fallback;}catch{return fallback;}};
   const writeStore=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));}catch{}};
@@ -91,8 +92,6 @@
     const guideWrap=$(".guide-wrap"); if(guideWrap){const now=new Date();const schedules=(data.schedule||[]).slice().sort((a,b)=>new Date(a.starts_at)-new Date(b.starts_at));const live=schedules.filter(p=>new Date(p.starts_at)<=now&&new Date(p.ends_at)>now);const next=schedules.filter(p=>new Date(p.starts_at)>now).slice(0,30);const fmt=d=>new Date(d).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});let section=document.createElement("section");section.className="section epg-live-panel";section.innerHTML="<div class=\"section-head\"><div><h2>NOW & NEXT</h2><p>Published schedule · displayed in your local time zone</p></div></div><div class=\"epg-program-grid\"></div>";const grid=section.querySelector(".epg-program-grid");const items=live.concat(next);if(items.length){grid.innerHTML=items.map(p=>{const c=channel(p.channel_id);return "<a class=\"epg-program\" href=\""+channelUrl(c.id)+"\"><span>"+fmt(p.starts_at)+" – "+fmt(p.ends_at)+"</span><b>"+esc(p.title)+"</b><small>"+esc(c.name)+" · "+(live.includes(p)?"ON NOW":"UP NEXT")+"</small></a>";}).join("");}else{grid.innerHTML="<p class=\"muted\">No published program is currently scheduled. Add real start and end times in Network Mission Control.</p>";}guideWrap.before(section);}
     if(page==="home"){const section=$("#recent-section");if(section){const featured=(data.channels||[]).filter(c=>c.is_featured);if(featured.length){const wrap=document.createElement("section");wrap.className="section";wrap.innerHTML="<div class=\"section-head\"><div><h2>NETWORK SPOTLIGHT</h2><p>Featured by CrowRules TV programming</p></div></div><div class=\"channel-grid\"></div>";wrap.querySelector(".channel-grid").innerHTML=featured.map(c=>card(c)).join("");section.before(wrap);}}}
   }
-  const priorRender=render;
-  render=()=>{priorRender();broadcastOps();};
   async function hydrateFromSupabase(){
     const cfg=window.CR_SUPABASE_CONFIG||{};
     if(!window.supabase?.createClient||!cfg.url||!cfg.anonKey)return;
@@ -102,7 +101,7 @@
       if(error||!rows?.length)return;
       data.channels=rows.map(row=>{
         const fallback=channel(row.id)||{};
-        return {id:row.id,number:String(row.channel_number).padStart(3,"0"),name:row.name,genre:row.genre||"Programming",description:row.description||"",playlistId:row.playlist_id||"",videoId:row.video_id||"",art:row.artwork_url||fallback.art||"",accent:fallback.accent||"#a83a45",status:row.playlist_id?"PLAYLIST CONNECTED":"SOURCE NOT SET"};
+        return {id:row.id,number:String(row.channel_number).padStart(3,"0"),name:row.name,genre:row.genre||"Programming",description:row.description||"",playlistId:row.playlist_id||"",videoId:row.video_id||"",art:row.artwork_url||fallback.art||"",accent:fallback.accent||"#a83a45",status:row.playlist_id?"PLAYLIST CONNECTED":"SOURCE NOT SET",is_featured:!!row.is_featured,logo_url:row.logo_url||""};
       });
       const {data:programs}=await client.from("crtv_programs").select("id,title,description,starts_at,ends_at,channel_id").eq("is_published",true).gte("ends_at",new Date().toISOString()).order("starts_at").limit(100);
       data.schedule=programs||[];
