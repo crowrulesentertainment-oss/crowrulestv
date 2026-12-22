@@ -46,7 +46,7 @@ async function loadPrograms(){
 async function loadPlayout(){
  const list=$("#playout-list");if(!list)return;
  const {data,error}=await client.from("crtv_playout_schedule").select("id,channel_id,title,source_type,source_id,starts_at,ends_at,priority,enabled,repeat_rule,crtv_channels(name,channel_number)").order("starts_at").limit(100);
- if(error){list.innerHTML='<p class="message error">Playout queue unavailable. Apply the updated supabase/schema.sql and confirm administrator permissions. '+esc(error.message)+'</p>';return;}
+ if(error){list.innerHTML='<p class="message error">Playout queue unavailable. Apply supabase/schema.sql and both 3.0 migrations, then confirm administrator permissions. '+esc(error.message)+'</p>';return;}
  list.innerHTML=(data||[]).map(p=>'<article class="channel-editor" data-playout-id="'+esc(p.id)+'"><div class="channel-editor-head"><b>'+esc(p.crtv_channels?.channel_number)+' · '+esc(p.crtv_channels?.name)+' — '+esc(p.title)+'</b><span class="status">'+(p.enabled?'ENABLED':'DISABLED')+'</span></div><p class="muted">'+esc(p.source_type)+' · '+esc(p.source_id)+'<br>'+new Date(p.starts_at).toLocaleString()+' – '+new Date(p.ends_at).toLocaleString()+' · Priority '+esc(p.priority)+(p.repeat_rule?' · Repeat: '+esc(p.repeat_rule):'')+'</p><div class="toolbar"><button class="btn toggle-playout" type="button">'+(p.enabled?'Disable':'Enable')+'</button><button class="btn delete-playout" type="button">Delete</button></div></article>').join("")||'<p class="muted">No playout items scheduled.</p>';
  list.querySelectorAll(".toggle-playout").forEach(b=>b.addEventListener("click",async()=>{const card=b.closest("[data-playout-id]");const item=(data||[]).find(x=>x.id===card.dataset.playoutId);const {error}=await client.from("crtv_playout_schedule").update({enabled:!item.enabled}).eq("id",item.id);if(error){notice(error.message,"error");return;}notice("Playout item updated.","ok");await loadPlayout();}));
  list.querySelectorAll(".delete-playout").forEach(b=>b.addEventListener("click",async()=>{const card=b.closest("[data-playout-id]");if(!confirm("Delete this playout queue item?"))return;const {error}=await client.from("crtv_playout_schedule").delete().eq("id",card.dataset.playoutId);if(error){notice(error.message,"error");return;}notice("Playout item deleted.","ok");await loadPlayout();}));
@@ -74,7 +74,7 @@ async function loadBroadcastStatus(){
 async function enter(user){
  if(!allowed(user)){await client.auth.signOut();showDashboard(false);notice("Access denied. This account is not assigned a network_admin or network_owner app_metadata role.","error");return;}
  showDashboard(true);notice("Authenticated as "+user.email+".","ok");
- try{await loadChannels();await loadPrograms();await loadPlayout();await loadBroadcastStatus();}catch(e){notice("Database setup required: "+e.message+". Apply supabase/schema.sql and check Data API access.","error");}
+ try{await loadChannels();await loadPrograms();await loadPlayout();await loadBroadcastStatus();}catch(e){notice("Database setup required: "+e.message+". Apply supabase/schema.sql plus both CrowRules TV 3.0 migrations, then check Data API access.","error");}
 }
 async function init(){
  if(!window.supabase?.createClient||!cfg.url||!cfg.anonKey){$("#config-note").textContent="Supabase is not configured yet. Add the project URL and publishable/anon key in assets/js/supabase-config.js. Public viewing still works without it.";$("#login-btn").disabled=true;return;}
