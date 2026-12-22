@@ -35,6 +35,10 @@ alter table public.crtv_channel_fallbacks enable row level security;
 revoke all on public.crtv_channel_fallbacks from public, anon;
 grant select,insert,update,delete on public.crtv_channel_fallbacks to authenticated;
 grant select,insert,update,delete on public.crtv_channel_fallbacks to service_role;
+grant select on public.crtv_channels to service_role;
+grant select on public.crtv_playout_schedule to service_role;
+grant select,insert,update on public.crtv_broadcast_state to service_role;
+grant insert on public.crtv_broadcast_events to service_role;
 
 drop policy if exists "Network admins manage channel fallbacks" on public.crtv_channel_fallbacks;
 create policy "Network admins manage channel fallbacks"
