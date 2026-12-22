@@ -62,7 +62,8 @@ async function loadBroadcastStatus(){
   const s=byId.get(c.id),age=s?.heartbeat_at?Math.max(0,Math.floor((Date.now()-new Date(s.heartbeat_at).getTime())/1000)):null;
   const fresh=age!==null&&age<90;
   let detail={};try{detail=JSON.parse(s?.stream_detail||"{}");}catch{}
-  const keyState=detail.youtube_key_configured===true?"Key configured":detail.youtube_key_configured===false?"Key missing":"Key not yet reported";\n  const yt=detail.youtube==="ffmpeg_connected"?"RTMP process running (YouTube ingest not independently confirmed)":detail.youtube||"Not started";
+  const keyState=detail.youtube_key_configured===true?"Key configured":detail.youtube_key_configured===false?"Key missing":"Key not yet reported";
+  const yt=detail.youtube==="ffmpeg_connected"?"RTMP process running (YouTube ingest not independently confirmed)":detail.youtube||"Not started";
   const r2=detail.r2?.manifest==="reachable"&&detail.r2?.segment==="reachable"?"Public R2 HLS verified":detail.r2_error||"Not verified";
   const stream=s?.stream_ok===true?"OUTPUTS HEALTHY":s?.stream_ok===false?"OUTPUT ISSUE":"OUTPUTS NOT CHECKED";
   const status=!s?"NOT REGISTERED":!fresh?"STALE / OFFLINE":String(s.status||"offline").toUpperCase();
