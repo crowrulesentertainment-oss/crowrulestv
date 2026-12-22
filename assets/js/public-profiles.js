@@ -100,7 +100,7 @@
       const friend=e.target.closest("[data-friend-action]"),follow=e.target.closest("[data-follow-action]"),feedback=host.querySelector("#connection-feedback");
       if(friend){
         friend.disabled=true;const action=friend.dataset.friendAction;let result;
-        if(action==="request")result=await client.from("tv_member_friendships").insert({requester_id:user.id,recipient_id:profile.id,status:"pending"});
+        if(action==="request")result=friendship?.status==="declined"?await client.from("tv_member_friendships").update({status:"pending",updated_at:new Date().toISOString()}).eq("id",friendship.id).eq("requester_id",user.id):await client.from("tv_member_friendships").insert({requester_id:user.id,recipient_id:profile.id,status:"pending"});
         if(action==="accept")result=await client.from("tv_member_friendships").update({status:"accepted",updated_at:new Date().toISOString()}).eq("id",friendship.id).eq("recipient_id",user.id);
         if(action==="decline")result=await client.from("tv_member_friendships").update({status:"declined",updated_at:new Date().toISOString()}).eq("id",friendship.id).eq("recipient_id",user.id);
         if(action==="remove")result=await client.from("tv_member_friendships").delete().eq("id",friendship.id);
