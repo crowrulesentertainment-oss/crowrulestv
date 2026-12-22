@@ -225,8 +225,14 @@
     missionRefreshTimer=setTimeout(async()=>{
       if(missionRefreshRunning)return;
       missionRefreshRunning=true;
-      try{await hydrateFromSupabase();render();if(missionRealtimeStatus!=="SUBSCRIBED")updateRealtimeIndicator("polling","● AUTO-REFRESH ACTIVE · POLLING");}
-      catch(error){console.warn("Mission Control refresh failed:",error);updateRealtimeIndicator("error","LIVE UPDATE · RETRYING");}
+      try{
+        const activePlayer=page==="channel"?$("#app .player-frame")?.firstElementChild:null;
+        const activePlayerSrc=activePlayer&&["IFRAME","VIDEO"].includes(activePlayer.tagName)?activePlayer.getAttribute("src"):null;
+        await hydrateFromSupabase();render();
+        const nextPlayer=page==="channel"?$("#app .player-frame")?.firstElementChild:null;
+        if(activePlayerSrc&&nextPlayer&&nextPlayer.getAttribute("src")===activePlayerSrc)nextPlayer.replaceWith(activePlayer);
+        if(missionRealtimeStatus!=="SUBSCRIBED")updateRealtimeIndicator("polling","● AUTO-REFRESH ACTIVE · POLLING");
+      }catch(error){console.warn("Mission Control refresh failed:",error);updateRealtimeIndicator("error","LIVE UPDATE · RETRYING");}
       finally{missionRefreshRunning=false;}
     },220);
   }
