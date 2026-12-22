@@ -4,7 +4,7 @@ const cfg=window.CR_SUPABASE_CONFIG||{};
 const $=s=>document.querySelector(s);
 const notice=(msg,type="")=>{const n=$("#notice");n.textContent=msg;n.className="message "+type;n.classList.remove("hidden");};
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let client=null,channels=[],broadcastRefreshTimer=null,broadcastRefreshBusy=false;
+let client=null,channels=[],broadcastRefreshTimer=null,broadcastRefreshBusy=false,lastViewerCleanup=0;
 const channelSavedAt=new Map();
 const visualDayKey=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
 let visualScheduleDate=visualDayKey(new Date());
@@ -380,6 +380,16 @@ async function loadAnalytics(){
  if(snapshots.length){const {error:sampleError}=await client.from("crtv_viewer_count_samples").upsert(snapshots,{onConflict:"channel_id,sample_at",ignoreDuplicates:true});if(sampleError)console.warn("Viewer count snapshot could not be saved:",sampleError.message);}
  const {data:viewerSamples,error:viewerSampleError}=await client.from("crtv_viewer_daily_analytics").select("channel_id,sample_day,peak_viewers,viewer_minutes,sample_count").gte("sample_day",cutoff.slice(0,10)).order("sample_day",{ascending:true}).limit(1000);
  if(viewerSampleError)console.warn("Viewer history could not be loaded:",viewerSampleError.message);
+ if(Date.now()-lastViewerCleanup>300000){
+  lastViewerCleanup=Date.now();
+  const staleHeartbeatCutoff=new Date(Date.now()-120000).toISOString();
+  const retentionCutoff=new Date(Date.now()-90*86400000).toISOString();
+  Promise.all([
+   client.from("crtv_viewer_heartbeats").delete().lt("seen_at",staleHeartbeatCutoff),
+   client.from("crtv_viewer_sessions").delete().lt("started_at",retentionCutoff),
+   client.from("crtv_viewer_count_samples").delete().lt("sample_at",retentionCutoff)
+  ]).then(results=>results.forEach(result=>{if(result.error)console.warn("Viewer analytics retention cleanup failed:",result.error.message);}));
+ }
  renderAnalytics({programs:p.data||[],events:e.data||[],queue:q.data||[],states:s.data||[],viewerSessions,activeSessions,viewerSamples:viewerSamples||[],days});
 }
 function renderPerformance({samples,events,incidents,states,days}){
