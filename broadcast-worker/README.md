@@ -6,9 +6,10 @@ This is the private, always-on playout worker. It is not deployed to GitHub Page
 
 - Polls active channel schedules every 10 seconds (configurable).
 - Selects the highest-priority currently scheduled item per channel.
-- Starts independent FFmpeg outputs for YouTube Live RTMP and HLS.
+- Starts independent FFmpeg outputs for YouTube Live RTMP and HLS; scheduled direct-media files loop for the full scheduled block.
 - Publishes HLS segments and the live manifest to Cloudflare R2 using the S3-compatible API.
 - Reports worker heartbeats, channel state, output process health, and errors to `crtv_broadcast_state` / `crtv_broadcast_events`.
+- Verifies the public R2 HLS manifest and a referenced segment before marking the website output healthy. The YouTube indicator confirms the FFmpeg RTMP process is running, not YouTube Studio's viewer-facing live status.
 - Uses a configured fallback source when no schedule item is active and fallback is enabled.
 
 ## Required Render environment variables
@@ -25,7 +26,25 @@ Set these directly in Render. Never paste secrets into GitHub or chat.
 | `R2_PUBLIC_BASE_URL` | Public R2 custom-domain/base URL for HLS playback |
 | `YOUTUBE_STREAM_KEY_<CHANNEL>` | Authorized YouTube Live key for each of six channels |
 
-Create one R2 bucket and a public custom domain for HLS delivery. Use a dedicated R2 access key scoped to this bucket with object read/write permissions. Keep the bucket private until its public custom domain and access policy are configured correctly; do not expose the S3 API credentials.
+Create one R2 bucket and a public custom domain for HLS delivery. Use a dedicated R2 access key scoped to this bucket with object read/write permissions. Keep the S3 API credentials private. Set the public custom domain in `R2_PUBLIC_BASE_URL` without a trailing slash.
+
+### R2 CORS policy for the GitHub Pages player
+
+Configure the bucket's CORS policy to allow browser playback from the CrowRules TV Pages origin. Example:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://crowrulesentertainment-oss.github.io"],
+    "AllowedMethods": ["GET", "HEAD"],
+    "AllowedHeaders": ["Range", "Content-Type"],
+    "ExposeHeaders": ["Content-Length", "Content-Range", "Accept-Ranges", "ETag"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+The public custom domain must serve the HLS manifest and its referenced media segments. The worker now uploads new segments once, publishes the refreshed manifest after the segments, and probes the public manifest plus one segment before reporting the website output healthy. Configure an R2 lifecycle rule to expire old objects under `channels/*/` after a retention window you choose; each playout session uses unique segment names, so old session segments otherwise accumulate.
 
 ## Channel keys
 
