@@ -26,7 +26,8 @@
   const viewerCountMarkup = c => `<span class="channel-viewers" data-viewer-count="${esc(c.id)}"><i></i><b>—</b> WATCHING NOW</span>`;
   const card = c => `<a class="channel-card" href="${channelUrl(c.id)}" style="--art:url('${esc(c.art)}')"><div class="channel-card-inner"><div>${c.logo_url?`<img class="channel-logo" src="${esc(c.logo_url)}" alt="" loading="lazy">`:""}<span class="channel-number">CHANNEL ${esc(c.number)}</span><h3>${esc(c.name)}</h3><p>${esc(c.genre)} · ${esc(c.status)}</p>${viewerCountMarkup(c)}</div><span class="channel-arrow">↗</span></div></a>`;
   const player = c => {
-    const liveVideo=c.broadcastStatus==="on_air"&&c.heartbeatFresh&&c.videoId?c.videoId:"";
+    const hlsReady=c.isLiveOutput===true&&!!c.streamUrl;
+    const liveVideo=!hlsReady&&c.broadcastStatus==="on_air"&&c.heartbeatFresh&&c.videoId?c.videoId:"";
     const scheduledVideo=c.currentProgram?.video_id||"";
     const playlistChoices=(c.playlists||[]).filter(p=>p.id);
     if(!playlistChoices.length&&c.playlistId)playlistChoices.push({title:c.name+" — Main Playlist",id:c.playlistId});
@@ -36,6 +37,7 @@
     const scheduleStart=c.currentProgram?.starts_at?Math.max(0,Math.floor((Date.now()-new Date(c.currentProgram.starts_at).getTime())/1000)):0;
     const liveSrc=liveVideo?`https://www.youtube-nocookie.com/embed/${encodeURIComponent(liveVideo)}?autoplay=1&enablejsapi=1&rel=0&modestbranding=1&playsinline=1&origin=${encodeURIComponent(location.origin)}`:"";
     const playlistSrc=scheduledVideo?`https://www.youtube-nocookie.com/embed/${encodeURIComponent(scheduledVideo)}?autoplay=1&start=${scheduleStart}&enablejsapi=1&rel=0&modestbranding=1&playsinline=1&origin=${encodeURIComponent(location.origin)}`:sourceId?`https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(sourceId)}&autoplay=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}&rel=0&modestbranding=1&playsinline=1`:c.videoId?`https://www.youtube-nocookie.com/embed/${encodeURIComponent(c.videoId)}?autoplay=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}&rel=0&modestbranding=1&playsinline=1`:"";
+    if(hlsReady)return `<video id="crtv-stream-player" data-channel="${esc(c.id)}" src="${esc(c.streamUrl)}" controls autoplay muted playsinline preload="auto" poster="${esc(c.art||"")}" aria-label="${esc(c.name)} live stream"></video>`;
     const src=liveSrc||playlistSrc;
     return src?`<iframe id="crtv-channel-iframe" data-live-youtube="${liveSrc?"true":"false"}" data-scheduled-video="${scheduledVideo?"true":"false"}" src="${src}" title="${esc(c.name)} on CrowRules TV" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="eager" referrerpolicy="strict-origin-when-cross-origin"></iframe>`:`<div class="player-placeholder"><div class="signal">◉</div><span class="eyebrow">CHANNEL ${esc(c.number)} · ${esc(c.genre)}</span><h2>${esc(c.name)}</h2><p>No YouTube Live broadcast or YouTube playlist is configured for this channel. Add the active YouTube Live video ID in Featured Video ID and connect a playlist in Mission Control.</p><a class="btn-secondary" href="admin/index.html">Configure YouTube sources ↗</a></div>`;
   };
@@ -541,7 +543,7 @@
       if(error)throw error;
       const {data:heroRows,error:heroError}=await client.from("crtv_hero_banners").select("id,channel_id,banner_type,eyebrow,title,description,image_url,cta_label,cta_url,secondary_cta_label,secondary_cta_url,display_order,starts_at,ends_at,updated_at").eq("is_active",true).or("starts_at.is.null,starts_at.lte."+new Date().toISOString()).or("ends_at.is.null,ends_at.gt."+new Date().toISOString()).order("display_order").order("created_at");
       data.heroBanners=heroError?[]:(heroRows||[]).filter(b=>!b.channel_id||(rows||[]).some(channel=>channel.id===b.channel_id));if(heroError)console.warn("Homepage hero banners could not be loaded:",heroError.message);
-      if(!rows?.length){data.channels=[];data.schedule=[];data.featuredPrograms=[];data.missionControlConnected=true;return;}
+      if(!rows?.length){console.warn("CrowRules TV Mission Control returned no active channels; keeping the built-in channel catalog available.");data.missionControlConnected=false;return;}
       const {data:playlistRows,error:playlistError}=await client.from("crtv_channel_playlists").select("channel_id,title,playlist_id,sort_order").order("sort_order").order("created_at");
       if(playlistError)console.warn("Channel playlists could not be loaded:",playlistError.message);
       const playlistMap=new Map();
@@ -557,7 +559,10 @@
         const stateName=state.status||"offline";
         const heartbeatFresh=!!state.heartbeat_at&&(Date.now()-new Date(state.heartbeat_at).getTime())<45000;
         const isYoutubeLive=stateName==="on_air"&&heartbeatFresh&&!!row.video_id;
-        return {id:row.id,number:String(row.channel_number).padStart(3,"0"),name:row.name,genre:row.genre||"Programming",description:row.description||"",playlistId:row.playlist_id||"",videoId:row.video_id||"",streamUrl:"",isLiveOutput:false,isYoutubeLive,heartbeatFresh,art:row.artwork_url||fallback.art||"",accent:fallback.accent||"#a83a45",status:isYoutubeLive?"YOUTUBE LIVE":stateName==="on_air"?"ON AIR":stateName==="fallback"?"NETWORK FALLBACK":row.playlist_id?"PLAYLIST CONNECTED":"SOURCE NOT SET",is_featured:!!row.is_featured,logo_url:row.logo_url||"",playlists:playlistMap.get(row.id)||[],broadcastStatus:stateName,heartbeat_at:state.heartbeat_at||null,stream_checked_at:state.stream_checked_at||null,stream_ok:state.stream_ok,last_error:state.last_error||""};
+        const streamHealthy=!!liveUrl&&heartbeatFresh&&["on_air","fallback"].includes(stateName)&&state.stream_ok===true;
+        const configuredPlaylists=playlistMap.get(row.id)||fallback.playlists||[];
+        if(row.playlist_id&&!configuredPlaylists.some(p=>p.id===row.playlist_id))configuredPlaylists.unshift({title:(row.name||"Channel")+" — Main Playlist",id:row.playlist_id});
+        return {id:row.id,number:String(row.channel_number).padStart(3,"0"),name:row.name,genre:row.genre||"Programming",description:row.description||"",playlistId:row.playlist_id||fallback.playlistId||"",videoId:row.video_id||"",streamUrl:streamHealthy?liveUrl:"",isLiveOutput:streamHealthy,isYoutubeLive,heartbeatFresh,art:row.artwork_url||fallback.art||"",accent:fallback.accent||"#a83a45",status:streamHealthy?"WEBSITE HLS LIVE":isYoutubeLive?"YOUTUBE LIVE":stateName==="on_air"?"ON AIR":stateName==="fallback"?"NETWORK FALLBACK":row.playlist_id?"PLAYLIST CONNECTED":"SOURCE NOT SET",is_featured:!!row.is_featured,logo_url:row.logo_url||"",playlists:configuredPlaylists,broadcastStatus:stateName,heartbeat_at:state.heartbeat_at||null,stream_checked_at:state.stream_checked_at||null,stream_ok:state.stream_ok,last_error:state.last_error||""};
       });
       // Channel-linked hero slides follow the current Channel Management record.
       const channelById=new Map(data.channels.map(item=>[item.id,item]));
