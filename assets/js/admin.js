@@ -122,6 +122,8 @@ async function saveChannel(event){
   const {data:savedChannel,error}=await client.from("crtv_channels").update(channelPayload).eq("id",id).select("id").maybeSingle();
   if(error)throw new Error("Could not save channel: "+error.message);
   if(!savedChannel)throw new Error("No channel row was updated. Your admin session may have expired; sign out, sign back in, and try again.");
+  // Keep linked homepage hero artwork aligned with Channel Management uploads.
+  if(payload.artwork_url){const {error:heroArtworkError}=await client.from("crtv_hero_banners").update({image_url:payload.artwork_url,updated_at:new Date().toISOString()}).eq("channel_id",id);if(heroArtworkError)throw new Error("Channel saved, but its homepage hero artwork could not be synced: "+heroArtworkError.message);}
   let fallbackResult;
   if(fallback.source_url){
    fallbackResult=await client.from("crtv_channel_fallbacks").upsert({channel_id:id,source_type:fallback.source_type,source_url:fallback.source_url,enabled:!!fallback.enabled,updated_at:new Date().toISOString()},{onConflict:"channel_id"});
