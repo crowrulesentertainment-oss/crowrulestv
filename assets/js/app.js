@@ -15,6 +15,8 @@
   let epgFilterMode="all";
   let epgSearchTerm="";
   let epgGenreFilter="all";
+  let homeHeroTimer=null;
+  let homeHeroIndex=0;
   const $ = (s,root=document) => root.querySelector(s);
   const esc = v => String(v ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const channel = id => data.channels.find(c=>c.id===id) || data.channels[0];
@@ -39,7 +41,7 @@
     const recent=readStore("crtv-recent",[]).map(id=>channel(id)).filter(Boolean);
     const rows=(title,subtitle,items)=>items.length?`<section class="rail-section"><div class="rail-heading"><div><h2>${title}</h2><p>${subtitle}</p></div><a href="live.html">SEE ALL ›</a></div><div class="channel-rail">${items.map(c=>`<a class="rail-card" href="${channelUrl(c.id)}" style="--art:url('${esc(c.art)}')"><div class="rail-art"><span class="rail-number">${esc(c.number)}</span><span class="rail-status">${esc(c.status||"EXPLORE")}</span></div><div class="rail-copy"><b>${esc(c.name)}</b><small>${esc(c.genre)}</small></div></a>`).join("")}</div></section>`:"";
     return `${nav()}<main class="pluto-home page-wrap">
-      <section class="pluto-hero"><div class="pluto-hero-art" style="background-image:url('${esc(hero.art)}')"></div><div class="pluto-hero-shade"></div><div class="hero-broadcast-mark"><i></i> NETWORK SIGNAL · 001</div><div class="hero-photo-credit">PUGET SOUND RAVENS · USFWS PACIFIC · <a href="https://commons.wikimedia.org/wiki/File:Ravens_chase_bald_eagle_in_Puget_Sound_(51932195018).jpg" target="_blank" rel="noopener">PUBLIC DOMAIN PHOTO</a></div><div class="pluto-hero-copy"><span class="pluto-kicker"><i class="live-dot"></i> CROWRULES TV · FREE STREAMING</span><div class="pluto-feature-label">THE NORTHWEST, ON YOUR SCREEN · CHANNEL 001</div><h1>${esc(hero.name)}</h1><p>${esc(hero.description)} Real conversations. Unfiltered community stories. A cinematic window into Tacoma and the 253.</p><div class="actions"><a class="btn-primary" href="${channelUrl(hero.id)}">▶ WATCH NOW</a><a class="btn-secondary" href="guide.html">▦ VIEW TV GUIDE</a></div></div><div class="hero-pager"><span class="pager-active"></span><span></span><span></span></div></section>
+      <section class="pluto-hero home-channel-hero" data-home-hero data-hero-index="0" aria-label="Featured CrowRules TV channels"><div class="pluto-hero-art" data-home-hero-art style="background-image:url('${esc(hero.art)}')"></div><div class="pluto-hero-shade"></div><div class="hero-broadcast-mark"><i></i> NETWORK SIGNAL · <span data-home-hero-number>${esc(hero.number)}</span></div><div class="pluto-hero-copy"><span class="pluto-kicker"><i class="live-dot"></i> CROWRULES TV · FREE STREAMING</span><div class="pluto-feature-label" data-home-hero-label>THE NORTHWEST, ON YOUR SCREEN · CHANNEL ${esc(hero.number)} · ${esc(hero.genre)}</div><h1 data-home-hero-title>${esc(hero.name)}</h1><p data-home-hero-description>${esc(hero.description)}</p><div class="actions"><a class="btn-primary" data-home-hero-watch href="${channelUrl(hero.id)}">▶ WATCH CHANNEL</a><a class="btn-secondary" href="guide.html">▦ VIEW TV GUIDE</a></div></div><div class="hero-pager" data-home-hero-pager aria-label="Choose featured channel">${data.channels.map((c,i)=>`<button type="button" class="hero-slide-dot${i===0?" active":""}" data-home-hero-index="${i}" aria-label="Show channel ${esc(c.number)}: ${esc(c.name)}" aria-pressed="${i===0?"true":"false"}"></button>`).join("")}</div><span class="hero-rotation-note">CHANNEL SPOTLIGHT · ROTATES EVERY 7 SECONDS</span></section>
       <div class="pluto-subnav"><span><i class="live-dot"></i> FREE STREAMING NETWORK</span><span>TACOMA · 253 · PACIFIC NORTHWEST</span><span>ONE COMPANY. ONE UNIVERSE.</span></div>
       <section class="raven-signal" aria-label="CrowRules TV network identity">
         <div class="raven-signal-photo"></div>
@@ -124,11 +126,36 @@
     const statusDetail=state==="on_air"?"Broadcast worker reports an active output.":state==="fallback"?"The configured fallback source is active.":state==="degraded"?"Mission Control has reported a stream health issue.":state==="stale"?"The last worker heartbeat is older than 45 seconds. Transmission is not treated as live until a fresh heartbeat arrives.":"This channel is configured, but no active broadcast heartbeat is currently reported.";
     return `${nav()}<main class="page-wrap"><section class="player-layout"><div><div class="player-shell"><div class="player-frame">${player(c)}</div><div class="player-meta"><div class="channel-status-line"><span class="channel-status-pill ${stateClass}"><i></i>${stateLabel}</span><span class="eyebrow">CHANNEL ${esc(c.number)} · ${esc(c.genre)}</span></div><h1>${esc(c.name)}</h1><p>${esc(c.description)}</p></div></div><div class="player-actions"><button class="btn-secondary" id="favorite-current" type="button">♡ Add to favorites</button><a class="btn-secondary" href="live.html">← All channels</a><a class="btn-secondary" href="guide.html">View channel guide</a><span class="player-shortcut">Tip: use channel surf to jump between network channels.</span>${collections.length?`<a class="btn-secondary" href="https://www.youtube.com/playlist?list=${encodeURIComponent(c.selectedPlaylist?.id||collections[0].id)}" target="_blank" rel="noopener">Open selected playlist ↗</a>`:""}</div><section class="channel-mission-panel"><div class="channel-mission-head"><div><span class="eyebrow">NETWORK MISSION CONTROL</span><span class="channel-realtime-indicator" id="realtime-connection">CONNECTING TO LIVE UPDATES</span><h2>Channel Status & Programming</h2><p>Live channel configuration, published schedule and broadcast telemetry.</p></div><a class="text-link" href="admin/index.html">OPEN MISSION CONTROL ↗</a></div><div class="channel-status-grid"><div><span>TRANSMISSION</span><b>${stateLabel}</b><small>${esc(statusDetail)}</small></div><div><span>LAST WORKER HEARTBEAT</span><b>${esc(heartbeat)}</b><small>${c.stream_checked_at?"Last stream check: "+esc(stamp(c.stream_checked_at)):"No stream check reported"}${c.last_error?" · "+esc(c.last_error):""}</small></div><div><span>PROGRAMMING</span><b>${current?"ON NOW":"SCHEDULED LINEUP"}</b><small>${current?"Current program is published in Mission Control.":"Showing published entries only."}</small></div></div><div class="channel-schedule-columns"><section><div class="channel-schedule-title"><h3>NOW PLAYING</h3><span>LIVE SCHEDULE</span></div>${programMarkup}</section><section><div class="channel-schedule-title"><h3>UP NEXT</h3><span>COMING UP</span></div><div class="channel-program-list">${nextMarkup}</div></section></div></section>${collections.length?`<section class="section channel-collections"><div class="section-head"><div><span class="eyebrow">PROGRAMMING FROM MISSION CONTROL</span><h2>Channel Collections</h2><p>Every playlist connected to this channel. Changes made in Mission Control appear here automatically.</p></div></div><div class="catalog-grid">${collections.map((list,i)=>`<article class="catalog-card"><div class="catalog-copy"><span class="eyebrow">CHANNEL ${esc(c.number)} · COLLECTION ${String(i+1).padStart(2,"0")}</span><h3>${esc(list.title)}</h3><p>Watch this complete playlist on YouTube.</p><a class="text-link" href="https://www.youtube.com/playlist?list=${encodeURIComponent(list.id)}" target="_blank" rel="noopener">Watch playlist ↗</a></div></article>`).join("")}</div></section>`:""}</div><aside class="side-panel"><h3>CHANNEL SURF</h3><div id="channel-surf-controls" class="channel-surf-controls"></div>${data.channels.filter(x=>x.id!==c.id).map(x=>`<a class="now-row" href="${channelUrl(x.id)}"><span style="color:${x.accent};font-weight:800">${esc(x.number)}</span><span><b>${esc(x.name)}</b><small>${esc(x.genre)} · ${esc(x.status||"EXPLORE")}</small></span></a>`).join("")}</aside></section></main>${footer()}`;
   };
+  const startHomeHeroRotation = () => {
+    const heroEl=$("[data-home-hero]");
+    if(!heroEl||!data.channels.length)return;
+    if(homeHeroTimer)clearInterval(homeHeroTimer);
+    const dots=[...heroEl.querySelectorAll("[data-home-hero-index]")];
+    const paint=index=>{
+      homeHeroIndex=(index+data.channels.length)%data.channels.length;
+      const c=data.channels[homeHeroIndex];
+      heroEl.dataset.heroIndex=String(homeHeroIndex);
+      const art=heroEl.querySelector("[data-home-hero-art]");
+      if(art)art.style.backgroundImage="url("+JSON.stringify(c.art||"")+")";
+      const title=heroEl.querySelector("[data-home-hero-title]");if(title)title.textContent=c.name;
+      const description=heroEl.querySelector("[data-home-hero-description]");if(description)description.textContent=c.description||c.genre+" programming from CrowRules TV.";
+      const label=heroEl.querySelector("[data-home-hero-label]");if(label)label.textContent="THE NORTHWEST, ON YOUR SCREEN · CHANNEL "+c.number+" · "+c.genre;
+      const number=heroEl.querySelector("[data-home-hero-number]");if(number)number.textContent=c.number;
+      const watch=heroEl.querySelector("[data-home-hero-watch]");if(watch)watch.href=channelUrl(c.id);
+      dots.forEach((dot,i)=>{const active=i===homeHeroIndex;dot.classList.toggle("active",active);dot.setAttribute("aria-pressed",active?"true":"false");});
+    };
+    dots.forEach(dot=>dot.addEventListener("click",()=>{paint(Number(dot.dataset.homeHeroIndex));restart();}));
+    const restart=()=>{if(homeHeroTimer)clearInterval(homeHeroTimer);homeHeroTimer=setInterval(()=>paint(homeHeroIndex+1),7000);};
+    heroEl.addEventListener("mouseenter",()=>{if(homeHeroTimer){clearInterval(homeHeroTimer);homeHeroTimer=null;}});
+    heroEl.addEventListener("mouseleave",()=>{if(!homeHeroTimer)restart();});
+    paint(homeHeroIndex);restart();
+  };
   const render = () => {
     const app=$("#app");
     app.innerHTML = page==="live"?live():page==="guide"?guide():page==="ondemand"?ondemand():page==="channel"?channelPage():home();
     $("#menu-toggle")?.addEventListener("click",()=>$("#main-nav")?.classList.toggle("open"));
     enhance();
+    if(page==="home") startHomeHeroRotation();
     if(page==="guide"){
       $("#epg-day-picker")?.addEventListener("change",e=>{if(e.target.value){epgSelectedDate=e.target.value;render();}});
       $("#epg-day-prev")?.addEventListener("click",()=>{const d=new Date(epgSelectedDate+"T00:00:00");d.setDate(d.getDate()-1);const today=localDateKey(new Date());if(localDateKey(d)>=today){epgSelectedDate=localDateKey(d);render();}});
