@@ -239,12 +239,42 @@ async function loadBroadcastStatus(){
   return '<article class="channel-editor"><div class="channel-editor-head"><b>CH '+esc(c.channel_number)+' · '+esc(c.name)+'</b><span class="'+tone+'">'+esc(status)+'</span></div><p class="muted">'+(s?.current_title?'Now: '+esc(s.current_title)+' · ':'')+esc(stream)+(age!==null?' · Heartbeat '+age+'s ago':' · No worker heartbeat')+(s?.worker_id?' · Worker '+esc(s.worker_id):'')+(s?.worker_version?' · v'+esc(s.worker_version):'')+'</p><p class="muted">YouTube key: '+esc(keyState)+' · Output: '+esc(yt)+'<br>Website HLS process: '+esc(detail.hls_process||detail.hls||'Not started')+' · R2: '+esc(r2)+(detail.hls_url?'<br><a href="'+esc(detail.hls_url)+'" target="_blank" rel="noopener">Open public HLS manifest ↗</a>':'')+'</p>'+(s?.last_error?'<p class="message error">'+esc(s.last_error)+'</p>':'')+'</article>';
  }).join("")||'<p class="muted">No channels configured.</p>';
 }
+function renderAnalytics({programs,events,queue,states,days}){
+ const host=$("#analytics-content");if(!host)return;
+ const now=Date.now(),cutoff=now-days*86400000;
+ const recent=(programs||[]).filter(p=>new Date(p.starts_at).getTime()>=cutoff&&new Date(p.starts_at).getTime()<=now);
+ const published=recent.filter(p=>p.is_published);
+ const hours=published.reduce((n,p)=>n+Math.max(0,(Math.min(now,new Date(p.ends_at).getTime())-Math.max(cutoff,new Date(p.starts_at).getTime()))/3600000),0);
+ const live=(states||[]).filter(s=>s.heartbeat_at&&now-new Date(s.heartbeat_at).getTime()<90000&&["on_air","fallback"].includes(s.status)).length;
+ const enabled=(queue||[]).filter(q=>q.enabled&&new Date(q.ends_at).getTime()>now).length;
+ const errorEvents=(events||[]).filter(e=>e.severity==="error").length;
+ const bins=days===7?7:14,span=days/bins;
+ const dayRows=Array.from({length:bins},(_,i)=>{const d=new Date(cutoff+i*span*86400000);d.setHours(0,0,0,0);const next=new Date(d.getTime()+span*86400000);return {label:d.toLocaleDateString([],{month:"short",day:"numeric"}),count:published.filter(p=>new Date(p.starts_at)>=d&&new Date(p.starts_at)<next).length};});
+ const max=Math.max(1,...dayRows.map(x=>x.count));
+ const bars=dayRows.map(x=>'<div class="analytics-bar-col"><b>'+x.count+'</b><i style="height:'+Math.max(4,x.count/max*100)+'%"></i><small>'+esc(x.label)+'</small></div>').join("");
+ const channelRows=channels.map(c=>{const items=published.filter(p=>p.channel_id===c.id),mins=items.reduce((n,p)=>n+Math.max(0,(Math.min(now,new Date(p.ends_at).getTime())-Math.max(cutoff,new Date(p.starts_at).getTime()))/60000),0);return '<tr><td>CH '+esc(c.channel_number)+' · '+esc(c.name)+'</td><td>'+items.length+'</td><td>'+Math.round(mins/60)+'h '+(mins%60)+'m</td></tr>';}).join("");
+ host.innerHTML='<div class="analytics-kpis"><article><small>PUBLISHED PROGRAMS</small><b>'+published.length+'</b><span>Started in selected period</span></article><article><small>PROGRAMMING HOURS</small><b>'+hours.toFixed(1)+'h</b><span>Published airtime elapsed</span></article><article><small>HEALTHY LIVE CHANNELS</small><b>'+live+' / '+channels.filter(c=>c.is_active!==false).length+'</b><span>Fresh worker heartbeat</span></article><article><small>ACTIVE PLAYOUT ITEMS</small><b>'+enabled+'</b><span>Enabled and not yet ended</span></article><article><small>ERROR EVENTS</small><b>'+errorEvents+'</b><span>Latest '+events.length+' events loaded</span></article></div><div class="analytics-grid"><section class="analytics-card"><h3>Publishing activity</h3><p class="muted">Published program starts by day · '+days+' day window</p><div class="analytics-bars">'+bars+'</div></section><section class="analytics-card"><h3>Channel programming</h3><p class="muted">Published schedule entries and elapsed airtime</p><div class="analytics-table-wrap"><table class="analytics-table"><thead><tr><th>CHANNEL</th><th>PROGRAMS</th><th>AIRTIME</th></tr></thead><tbody>'+channelRows+'</tbody></table></div></section></div><p class="muted analytics-foot">Operational analytics from schedule, playout, heartbeat and event records. Audience views, unique viewers and watch time require a viewer-analytics provider.</p>';
+}
+async function loadAnalytics(){
+ const host=$("#analytics-content");if(!host||!client)return;
+ host.innerHTML='<p class="muted">Collecting network analytics…</p>';
+ const days=Number($("#analytics-range")?.value)||30,cutoff=new Date(Date.now()-days*86400000).toISOString();
+ const [p,e,q,s]=await Promise.all([
+  client.from("crtv_programs").select("id,channel_id,starts_at,ends_at,is_published").gte("starts_at",cutoff).order("starts_at",{ascending:false}).limit(1000),
+  client.from("crtv_broadcast_events").select("severity,event_type,created_at").gte("created_at",cutoff).order("created_at",{ascending:false}).limit(500),
+  client.from("crtv_playout_schedule").select("id,enabled,ends_at").gte("ends_at",new Date().toISOString()).limit(500),
+  client.from("crtv_broadcast_state").select("channel_id,status,heartbeat_at")
+ ]);
+ const failure=[p,e,q,s].find(x=>x.error);
+ if(failure){host.innerHTML='<p class="message error">Analytics could not load: '+esc(failure.error.message)+'</p>';return;}
+ renderAnalytics({programs:p.data||[],events:e.data||[],queue:q.data||[],states:s.data||[],days});
+}
 async function enter(user){
  if(!allowed(user)){if(broadcastRefreshTimer){clearInterval(broadcastRefreshTimer);broadcastRefreshTimer=null;}await client.auth.signOut();showDashboard(false);notice("Access denied. This account is not assigned a network_admin or network_owner app_metadata role.","error");return;}
  showDashboard(true);notice("Authenticated as "+user.email+".","ok");
- try{await loadChannels();await loadPrograms();await loadPlayout();await loadBroadcastStatus();}catch(e){notice("Database setup required: "+e.message+". Apply supabase/schema.sql plus both CrowRules TV 3.0 migrations, then check Data API access.","error");}
+ try{await loadChannels();await loadPrograms();await loadPlayout();await loadBroadcastStatus();await loadAnalytics();}catch(e){notice("Database setup required: "+e.message+". Apply supabase/schema.sql plus both CrowRules TV 3.0 migrations, then check Data API access.","error");}
  if(broadcastRefreshTimer)clearInterval(broadcastRefreshTimer);
- broadcastRefreshTimer=setInterval(async()=>{if(broadcastRefreshBusy||!client)return;broadcastRefreshBusy=true;try{await loadBroadcastStatus();}catch(e){console.warn("Broadcast telemetry refresh failed:",e.message);}finally{broadcastRefreshBusy=false;}},15000);
+ broadcastRefreshTimer=setInterval(async()=>{if(broadcastRefreshBusy||!client)return;broadcastRefreshBusy=true;try{await loadBroadcastStatus();await loadAnalytics();}catch(e){console.warn("Mission Control refresh failed:",e.message);}finally{broadcastRefreshBusy=false;}},15000);
 }
 function parseYouTubeVideoId(value){
  const raw=String(value||"").trim();
@@ -283,7 +313,7 @@ async function init(){
  client=window.supabase.createClient(cfg.url,cfg.anonKey);
  $("#config-note").textContent="Project configured. Authorized administrator sign-in is enabled.";
  $("#login-btn").addEventListener("click",async()=>{const email=$("#email").value.trim(),password=$("#password").value;const {data,error}=await client.auth.signInWithPassword({email,password});if(error){notice(error.message,"error");return;}await enter(data.user);});
- $("#refresh-broadcast")?.addEventListener("click",loadBroadcastStatus);
+ $("#refresh-broadcast")?.addEventListener("click",loadBroadcastStatus);$("#refresh-analytics")?.addEventListener("click",loadAnalytics);$("#analytics-range")?.addEventListener("change",loadAnalytics);
  bindVisualScheduleControls();
  $("#reload-btn").addEventListener("click",async()=>{try{await loadChannels();await loadPrograms();await loadPlayout();await loadBroadcastStatus();notice("Network data refreshed.","ok");}catch(e){notice(e.message,"error");}});
  $("#logout-btn").addEventListener("click",async()=>{await client.auth.signOut();showDashboard(false);notice("Signed out.","ok");});
