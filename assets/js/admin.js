@@ -287,7 +287,7 @@ function renderPerformance({samples,events,incidents,states,days}){
  const outageEvents=(events||[]).filter(e=>e.event_type==="broadcast_state_changed"&&e.severity==="error");
  const open=(incidents||[]).filter(i=>i.status!=="resolved").length;
  const daysCount=days===7?7:days===30?14:18,span=days/daysCount;
- const bins=Array.from({length:daysCount},(_,i)=>{const start=now-days*86400000+i*span*86400000,end=start+span*86400000;const dayStart=new Date(start);dayStart.setHours(0,0,0,0);const n=(samples||[]).filter(s=>new Date(s.sample_day).getTime()>=dayStart.getTime()&&new Date(s.sample_day).getTime()<end).reduce((sum,s)=>sum+Number(s.unhealthy_count||0),0);return {label:new Date(start).toLocaleDateString([],{month:"short",day:"numeric"}),n};});
+ const bins=Array.from({length:daysCount},(_,i)=>{const start=now-days*86400000+i*span*86400000,end=start+span*86400000,startDay=new Date(start).toISOString().slice(0,10),endDay=new Date(end).toISOString().slice(0,10);const n=(samples||[]).filter(s=>s.sample_day>=startDay&&s.sample_day<endDay).reduce((sum,s)=>sum+Number(s.unhealthy_count||0),0);return {label:new Date(start).toLocaleDateString([],{month:"short",day:"numeric"}),n};});
  const max=Math.max(1,...bins.map(x=>x.n));
  const uptimeLabel=uptime===null?"—":uptime.toFixed(2)+"%";
  const table=byChannel.map(x=>'<tr><td>CH '+esc(x.c.channel_number)+' · '+esc(x.c.name)+'</td><td>'+(x.pct===null?'Collecting history':x.pct.toFixed(2)+'%')+'</td><td><div class="reliability-track"><i style="width:'+(x.pct===null?0:x.pct)+'%"></i></div></td><td>'+x.interruptions+'</td><td>'+x.total+'</td></tr>').join("");
