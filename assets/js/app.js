@@ -19,7 +19,7 @@
   const footer = () => `<footer class="footer"><div><a class="brand" href="index.html"><span class="brand-mark">CR<span>TV</span></span><span class="brand-word">CROWRULES TV</span></a><p>One company. One universe.</p><small>Tacoma · 253 · South Sound · Pacific Northwest</small></div><div class="footer-links"><a href="live.html">Live TV</a><a href="guide.html">Channel Guide</a><a href="on-demand.html">On Demand</a><a href="admin/index.html">Network Mission Control</a></div><small class="disclaimer">Channel availability and programming depend on configured broadcast sources and published schedules. Not every channel is necessarily transmitting at all times.</small></footer>`;
   const card = c => `<a class="channel-card" href="${channelUrl(c.id)}" style="--art:url('${esc(c.art)}')"><div class="channel-card-inner"><div>${c.logo_url?`<img class="channel-logo" src="${esc(c.logo_url)}" alt="" loading="lazy">`:""}<span class="channel-number">CHANNEL ${esc(c.number)}</span><h3>${esc(c.name)}</h3><p>${esc(c.genre)} · ${esc(c.status)}</p></div><span class="channel-arrow">↗</span></div></a>`;
   const player = c => {
-    if(c.streamUrl && /^https:\/\//i.test(c.streamUrl)) return `<video id="crtv-stream-player" data-channel="${esc(c.id)}" src="${esc(c.streamUrl)}" controls playsinline preload="metadata"></video>`;
+    if(c.isLiveInput && c.streamUrl && /^https:\/\//i.test(c.streamUrl)) return `<video id="crtv-stream-player" data-channel="${esc(c.id)}" src="${esc(c.streamUrl)}" controls playsinline preload="metadata"></video>`;
     const scheduledVideo=c.currentProgram?.video_id||"";
     const playlistChoices=(c.playlists||[]).filter(p=>p.id);
     if(!playlistChoices.length&&c.playlistId)playlistChoices.push({title:c.name+" — Main Playlist",id:c.playlistId});
@@ -267,10 +267,16 @@
       if(missionRefreshRunning)return;
       missionRefreshRunning=true;
       try{
+        const channelId=page==="channel"?new URLSearchParams(location.search).get("id"):"";
+        const previousChannel=channelId?data.channels.find(item=>item.id===channelId):null;
+        const previousLiveInput=previousChannel?.isLiveInput===true;
         await hydrateFromSupabase();
-        // Never rebuild a channel page during playback. Replacing or detaching an
-        // iframe can reset its browsing context and produce recurring black flashes.
-        if(page!=="channel")render();
+        // Preserve the active player during ordinary telemetry refreshes. Rebuild
+        // only when a live contribution starts or ends, so the channel switches
+        // back to its normal scheduled/playlist source without resetting playback.
+        const nextChannel=channelId?data.channels.find(item=>item.id===channelId):null;
+        const liveInputChanged=!!channelId&&previousLiveInput!==(nextChannel?.isLiveInput===true);
+        if(page!=="channel"||liveInputChanged)render();
         if(missionRealtimeStatus!=="SUBSCRIBED")updateRealtimeIndicator("polling","● AUTO-REFRESH ACTIVE · POLLING");
       }catch(error){console.warn("Mission Control refresh failed:",error);updateRealtimeIndicator("error","LIVE UPDATE · RETRYING");}
       finally{missionRefreshRunning=false;}
@@ -311,10 +317,12 @@
       data.channels=rows.map(row=>{
         const fallback=channel(row.id)||{};
         const state=broadcastMap.get(row.id)||{};
-        let liveUrl="";
-        try{const detail=typeof state.stream_detail==="string"?JSON.parse(state.stream_detail||"{}"):(state.stream_detail||{});liveUrl=detail.hls_url||detail.playback_url||"";}catch{}
+        let liveUrl="",detail={};
+        try{detail=typeof state.stream_detail==="string"?JSON.parse(state.stream_detail||"{}"):(state.stream_detail||{});liveUrl=detail.hls_url||detail.playback_url||"";}catch{}
         const stateName=state.status||"offline";
-        return {id:row.id,number:String(row.channel_number).padStart(3,"0"),name:row.name,genre:row.genre||"Programming",description:row.description||"",playlistId:row.playlist_id||"",videoId:row.video_id||"",streamUrl:liveUrl||row.stream_url||"",art:row.artwork_url||fallback.art||"",accent:fallback.accent||"#a83a45",status:stateName==="on_air"?"ON AIR":stateName==="fallback"?"NETWORK FALLBACK":row.playlist_id?"PLAYLIST CONNECTED":"SOURCE NOT SET",is_featured:!!row.is_featured,logo_url:row.logo_url||"",playlists:playlistMap.get(row.id)||[],broadcastStatus:stateName,heartbeat_at:state.heartbeat_at||null,stream_checked_at:state.stream_checked_at||null,stream_ok:state.stream_ok,last_error:state.last_error||""};
+        const heartbeatFresh=!!state.heartbeat_at&&(Date.now()-new Date(state.heartbeat_at).getTime())<45000;
+        const isLiveInput=stateName==="on_air"&&heartbeatFresh&&detail.is_live_input===true;
+        return {id:row.id,number:String(row.channel_number).padStart(3,"0"),name:row.name,genre:row.genre||"Programming",description:row.description||"",playlistId:row.playlist_id||"",videoId:row.video_id||"",streamUrl:isLiveInput?(liveUrl||row.stream_url||""):"",isLiveInput,art:row.artwork_url||fallback.art||"",accent:fallback.accent||"#a83a45",status:stateName==="on_air"?"ON AIR":stateName==="fallback"?"NETWORK FALLBACK":row.playlist_id?"PLAYLIST CONNECTED":"SOURCE NOT SET",is_featured:!!row.is_featured,logo_url:row.logo_url||"",playlists:playlistMap.get(row.id)||[],broadcastStatus:stateName,heartbeat_at:state.heartbeat_at||null,stream_checked_at:state.stream_checked_at||null,stream_ok:state.stream_ok,last_error:state.last_error||""};
       });
       const {data:programs,error:programError}=await client.from("crtv_programs").select("id,title,description,starts_at,ends_at,channel_id,is_featured,is_published,video_id,duration_seconds").eq("is_published",true).gte("ends_at",new Date().toISOString()).order("starts_at").limit(1000);
       if(programError)console.warn("Published programming could not be loaded:",programError.message);
