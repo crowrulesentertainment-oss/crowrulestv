@@ -10,6 +10,7 @@
   const footer = () => `<footer class="footer"><div><a class="brand" href="index.html"><span class="brand-mark">CR<span>TV</span></span><span class="brand-word">CROWRULES TV</span></a><p>One company. One universe.</p><small>Tacoma · 253 · South Sound · Pacific Northwest</small></div><div class="footer-links"><a href="live.html">Live TV</a><a href="guide.html">Channel Guide</a><a href="on-demand.html">On Demand</a><a href="admin/index.html">Network Mission Control</a></div><small class="disclaimer">CrowRules TV is in its playlist-first launch phase. Channel schedules and artwork are illustrative until programming sources are configured.</small></footer>`;
   const card = c => `<a class="channel-card" href="${channelUrl(c.id)}" style="--art:url('${esc(c.art)}')"><div class="channel-card-inner"><div><span class="channel-number">CHANNEL ${esc(c.number)}</span><h3>${esc(c.name)}</h3><p>${esc(c.genre)} · ${esc(c.status)}</p></div><span class="channel-arrow">↗</span></div></a>`;
   const player = c => {
+    if(c.streamUrl && /^https:\/\//i.test(c.streamUrl)) return `<video id="crtv-stream-player" data-channel="${esc(c.id)}" src="${esc(c.streamUrl)}" controls playsinline preload="metadata"></video>`;
     const src = c.playlistId ? `https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(c.playlistId)}&autoplay=1&rel=0&modestbranding=1` : c.videoId ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(c.videoId)}?autoplay=1&rel=0&modestbranding=1` : "";
     return src ? `<iframe src="${src}" title="${esc(c.name)} on CrowRules TV" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>` : `<div class="player-placeholder"><div class="signal">◉</div><span class="eyebrow">CHANNEL ${esc(c.number)} · ${esc(c.genre)}</span><h2>${esc(c.name)}</h2><p>This channel is ready for its YouTube playlist. The network team can add a playlist ID in Mission Control. Until then, explore the channel guide or choose another channel.</p><a class="btn-secondary" href="admin/index.html">Configure channel source ↗</a></div>`;
   };
@@ -65,6 +66,7 @@
     search?.addEventListener("input",paint);genre?.addEventListener("change",paint);
     favFilter?.addEventListener("click",()=>{onlyFavorites=!onlyFavorites;favFilter.classList.toggle("active",onlyFavorites);favFilter.textContent=onlyFavorites?"♥ Favorites only":"♡ Favorites";paint();});
     const id=new URLSearchParams(location.search).get("id"),current=data.channels.find(c=>c.id===id);
+    const media=$("#crtv-stream-player");if(media){const key="crtv-progress-"+media.dataset.channel;const saved=Number(localStorage.getItem(key)||0);if(saved>15){const resume=document.createElement("button");resume.className="btn-secondary";resume.textContent="Resume from "+Math.floor(saved/60)+"m "+Math.floor(saved%60)+"s";resume.addEventListener("click",()=>{media.currentTime=saved;media.play().catch(()=>{});resume.remove();});media.parentElement?.after(resume);}media.addEventListener("timeupdate",()=>{if(media.currentTime>5&&!media.ended)localStorage.setItem(key,String(Math.floor(media.currentTime)));});media.addEventListener("ended",()=>localStorage.removeItem(key));}
     if(current){
       writeStore("crtv-recent",[id,...recent.filter(x=>x!==id)].slice(0,6));
       const button=$("#favorite-current");
@@ -101,7 +103,7 @@
       if(error||!rows?.length)return;
       data.channels=rows.map(row=>{
         const fallback=channel(row.id)||{};
-        return {id:row.id,number:String(row.channel_number).padStart(3,"0"),name:row.name,genre:row.genre||"Programming",description:row.description||"",playlistId:row.playlist_id||"",videoId:row.video_id||"",art:row.artwork_url||fallback.art||"",accent:fallback.accent||"#a83a45",status:row.playlist_id?"PLAYLIST CONNECTED":"SOURCE NOT SET",is_featured:!!row.is_featured,logo_url:row.logo_url||""};
+        return {id:row.id,number:String(row.channel_number).padStart(3,"0"),name:row.name,genre:row.genre||"Programming",description:row.description||"",playlistId:row.playlist_id||"",videoId:row.video_id||"",streamUrl:row.stream_url||"",art:row.artwork_url||fallback.art||"",accent:fallback.accent||"#a83a45",status:row.playlist_id?"PLAYLIST CONNECTED":"SOURCE NOT SET",is_featured:!!row.is_featured,logo_url:row.logo_url||""};
       });
       const {data:programs}=await client.from("crtv_programs").select("id,title,description,starts_at,ends_at,channel_id").eq("is_published",true).gte("ends_at",new Date().toISOString()).order("starts_at").limit(100);
       data.schedule=programs||[];
