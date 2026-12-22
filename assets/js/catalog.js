@@ -1,7 +1,7 @@
 /* CrowRules TV channel catalog. Add verified YouTube playlist IDs in Mission Control or here. */
 window.CR_TV = {
   channels: [
-    {id:"tacoma-nights",number:"001",name:"Tacoma Nights",genre:"Local Original",description:"The flagship Tacoma and 253 conversation series — community, culture and real-life stories.",playlistId:"",videoId:"",art:"https://images.unsplash.com/photo-1519608487953-e999c86e7455?auto=format&fit=crop&w=1400&q=85",accent:"#b92b39",status:"PLAYLIST SETUP"},
+    {id:"tacoma-nights",number:"001",name:"Tacoma Nights",genre:"Local Original",description:"The flagship Tacoma and 253 conversation series — community, culture and real-life stories.",playlistId:"PLYK7RQq4_mhw",videoId:"",art:"https://images.unsplash.com/photo-1519608487953-e999c86e7455?auto=format&fit=crop&w=1400&q=85",accent:"#b92b39",status:"PLAYLIST SETUP"},
     {id:"back-deck-live",number:"002",name:"Back Deck Live",genre:"Live Conversations",description:"Guest conversations, community topics and the relaxed Saturday live-show experience.",playlistId:"",videoId:"",art:"https://images.unsplash.com/photo-1492684223066-81342ee5ff30?auto=format&fit=crop&w=1400&q=85",accent:"#547b91",status:"PLAYLIST SETUP"},
     {id:"crowrules-originals",number:"003",name:"CrowRules Originals",genre:"Original Productions",description:"Original series, independent productions, documentaries and special presentations.",playlistId:"",videoId:"",art:"https://images.unsplash.com/photo-1485846234645-a62644f84728?auto=format&fit=crop&w=1400&q=85",accent:"#99724c",status:"PLAYLIST SETUP"},
     {id:"community-253",number:"004",name:"Community 253",genre:"People & Places",description:"Local voices, small businesses, neighborhood stories and community events.",playlistId:"",videoId:"",art:"https://images.unsplash.com/photo-1511632765486-a01980e01a18?auto=format&fit=crop&w=1400&q=85",accent:"#477c65",status:"PLAYLIST SETUP"},
@@ -9,7 +9,7 @@ window.CR_TV = {
     {id:"pnw-explorer",number:"006",name:"PNW Explorer",genre:"Regional Discovery",description:"Explore Washington, the South Sound, Pacific Northwest destinations and outdoor life.",playlistId:"",videoId:"",art:"https://images.unsplash.com/photo-1473448912268-2022ce9509d8?auto=format&fit=crop&w=1400&q=85",accent:"#4f796f",status:"PLAYLIST SETUP"}
   ],
   programs: [
-    {id:"tn-feature",channelId:"tacoma-nights",title:"Tacoma Nights",description:"The flagship community conversation series.",type:"Series",image:"https://images.unsplash.com/photo-1519608487953-e999c86e7455?auto=format&fit=crop&w=1200&q=85"},
+    {id:"tn-feature",channelId:"tacoma-nights",title:"Tacoma Nights — Full Playlist",description:"Watch the Tacoma Nights series collection, featuring community conversations and stories from Tacoma and the 253.",type:"Series",playlistId:"PLYK7RQq4_mhw",image:"https://images.unsplash.com/photo-1519608487953-e999c86e7455?auto=format&fit=crop&w=1200&q=85"},
     {id:"bd-feature",channelId:"back-deck-live",title:"Back Deck Live",description:"Live conversations and guest features.",type:"Series",image:"https://images.unsplash.com/photo-1492684223066-81342ee5ff30?auto=format&fit=crop&w=1200&q=85"},
     {id:"pnw-feature",channelId:"pnw-explorer",title:"Pacific Northwest Stories",description:"People, places and landscapes across the region.",type:"Regional",image:"https://images.unsplash.com/photo-1473448912268-2022ce9509d8?auto=format&fit=crop&w=1200&q=85"}
   ]
