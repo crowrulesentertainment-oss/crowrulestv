@@ -47,6 +47,7 @@
       <section class="pluto-hero home-channel-hero" data-home-hero data-hero-index="0" aria-label="Welcome and active CrowRules TV channels">
         <div class="pluto-hero-art" data-home-hero-art style="background-image:url(${esc(hero.art)})"></div><div class="pluto-hero-shade"></div>
         <div class="hero-broadcast-mark"><i></i> CROWRULES TV · NETWORK SIGNAL <span data-home-hero-number>WELCOME</span></div>
+        <div class="hero-total-viewers" data-total-current-viewers aria-live="polite"><i></i><span><b>—</b> CURRENT VIEWERS</span><small>ACROSS ALL CHANNELS</small></div>
         <div class="pluto-hero-copy" data-home-hero-copy><span class="pluto-kicker"><i class="live-dot"></i> ONE COMPANY. ONE UNIVERSE.</span><div class="pluto-feature-label" data-home-hero-label>WELCOME TO YOUR FREE STREAMING NETWORK</div><h1 data-home-hero-title>Welcome to CrowRules TV</h1><p data-home-hero-description>Discover original shows, community conversations, gaming and stories from the Pacific Northwest. Watch free and become part of the CrowRules community.</p>
           <div class="welcome-hero-ctas"><a class="welcome-cta youtube" href="https://www.youtube.com/@CrowRules_TV" target="_blank" rel="noopener noreferrer"><b>SUBSCRIBE</b><span>@CrowRules_TV</span><small>YouTube channel</small></a><a class="welcome-cta youtube" href="https://www.youtube.com/@CrowRulesEntertainment" target="_blank" rel="noopener noreferrer"><b>SUBSCRIBE</b><span>@CrowRulesEntertainment</span><small>YouTube channel</small></a><a class="welcome-cta facebook" href="https://www.facebook.com/groups/2304999743320992" target="_blank" rel="noopener noreferrer"><b>JOIN OUR GROUP</b><span>Facebook Community</span></a><a class="welcome-cta facebook" href="https://www.facebook.com/CrowRulesEntertainment" target="_blank" rel="noopener noreferrer"><b>FOLLOW US</b><span>Facebook</span></a><a class="welcome-cta discord" href="https://discord.gg/TpkppurR8h" target="_blank" rel="noopener noreferrer"><b>JOIN DISCORD</b><span>Meet the community</span></a></div>
         </div><div class="hero-pager" data-home-hero-pager aria-label="Choose welcome or active channel"></div><span class="hero-rotation-note">WELCOME + ACTIVE CHANNELS · ROTATES EVERY 7 SECONDS</span>
@@ -417,6 +418,8 @@
       const {data:counts,error}=await missionClient.rpc("crtv_public_current_viewers");
       if(error)throw error;
       const map=new Map((counts||[]).map(row=>[row.channel_id,Number(row.viewer_count)||0]));
+      const total=[...map.values()].reduce((sum,count)=>sum+count,0);
+      document.querySelectorAll("[data-total-current-viewers] b").forEach(node=>{node.textContent=String(total);});
       document.querySelectorAll("[data-viewer-count]").forEach(node=>{
         const count=map.get(node.dataset.viewerCount)||0;
         const value=node.querySelector("b");
