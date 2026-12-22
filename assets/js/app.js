@@ -151,7 +151,7 @@
         if(copy&&!copy.querySelector(".welcome-hero-ctas")){copy.querySelector(".actions")?.remove();copy.insertAdjacentHTML("beforeend",welcome);}
       }else if(slide.type==="banner"){
         const b=slide.banner;if(copy){copy.querySelector(".welcome-hero-ctas")?.remove();copy.querySelector(".actions")?.remove();}
-        if(art)art.style.backgroundImage="url("+JSON.stringify(b.image_url||"")+")";
+        if(art){let image=b.image_url||"";try{const parsed=new URL(image);if(b.updated_at)parsed.searchParams.set("crtv_updated",String(new Date(b.updated_at).getTime()));image=parsed.href;}catch{}art.style.backgroundImage="url("+JSON.stringify(image)+")";}
         if(title)title.textContent=b.title||"CrowRules TV";if(description)description.textContent=b.description||"";
         if(label)label.textContent=b.eyebrow||"CROWRULES TV · FEATURED";if(number)number.textContent="FEATURED";
         if(copy){const group=document.createElement("div");group.className="welcome-hero-ctas";[[b.cta_label,b.cta_url],[b.secondary_cta_label,b.secondary_cta_url]].forEach((item,index)=>{if(!item[0]||!item[1])return;const link=document.createElement("a");link.className="welcome-cta";link.href=item[1];link.target="_blank";link.rel="noopener noreferrer";const kicker=document.createElement("b");kicker.textContent=index===0?"EXPLORE":"DISCOVER";const text=document.createElement("span");text.textContent=item[0];link.append(kicker,text);group.append(link);});if(group.children.length)copy.append(group);}
@@ -351,13 +351,15 @@
         const channelId=page==="channel"?new URLSearchParams(location.search).get("id"):"";
         const previousChannel=channelId?data.channels.find(item=>item.id===channelId):null;
         const previousLiveInput=previousChannel?.isLiveInput===true;
+        const previousHomeHeroSignature=page==="home"?JSON.stringify({banners:data.heroBanners||[],channels:data.channels||[]}):"";
         await hydrateFromSupabase();
         // Preserve the active player during ordinary telemetry refreshes. Rebuild
         // only when a live contribution starts or ends, so the channel switches
         // back to its normal scheduled/playlist source without resetting playback.
         const nextChannel=channelId?data.channels.find(item=>item.id===channelId):null;
         const liveInputChanged=!!channelId&&previousLiveInput!==(nextChannel?.isLiveInput===true);
-        if(page!=="channel"||liveInputChanged)render();
+        if(page==="home"){const nextHomeHeroSignature=JSON.stringify({banners:data.heroBanners||[],channels:data.channels||[]});if(previousHomeHeroSignature!==nextHomeHeroSignature){homeHeroIndex=0;render();}}
+        else if(page!=="channel"||liveInputChanged)render();
         if(missionRealtimeStatus!=="SUBSCRIBED")updateRealtimeIndicator("polling","● AUTO-REFRESH ACTIVE · POLLING");
       }catch(error){console.warn("Mission Control refresh failed:",error);updateRealtimeIndicator("error","LIVE UPDATE · RETRYING");}
       finally{missionRefreshRunning=false;}
@@ -387,7 +389,7 @@
       const client=missionClient||(missionClient=window.supabase.createClient(cfg.url,cfg.anonKey));
       const {data:rows,error}=await client.from("crtv_channels").select("id,channel_number,name,genre,description,playlist_id,video_id,stream_url,artwork_url,logo_url,is_featured,is_active,sort_order").eq("is_active",true).order("sort_order").order("channel_number");
       if(error)throw error;
-      const {data:heroRows,error:heroError}=await client.from("crtv_hero_banners").select("id,channel_id,eyebrow,title,description,image_url,cta_label,cta_url,secondary_cta_label,secondary_cta_url,display_order,starts_at,ends_at").eq("is_active",true).or("starts_at.is.null,starts_at.lte."+new Date().toISOString()).or("ends_at.is.null,ends_at.gt."+new Date().toISOString()).order("display_order").order("created_at");
+      const {data:heroRows,error:heroError}=await client.from("crtv_hero_banners").select("id,channel_id,eyebrow,title,description,image_url,cta_label,cta_url,secondary_cta_label,secondary_cta_url,display_order,starts_at,ends_at,updated_at").eq("is_active",true).or("starts_at.is.null,starts_at.lte."+new Date().toISOString()).or("ends_at.is.null,ends_at.gt."+new Date().toISOString()).order("display_order").order("created_at");
       data.heroBanners=heroError?[]:(heroRows||[]).filter(b=>!b.channel_id||(rows||[]).some(channel=>channel.id===b.channel_id));if(heroError)console.warn("Homepage hero banners could not be loaded:",heroError.message);
       if(!rows?.length){data.channels=[];data.schedule=[];data.featuredPrograms=[];data.missionControlConnected=true;return;}
       const {data:playlistRows,error:playlistError}=await client.from("crtv_channel_playlists").select("channel_id,title,playlist_id,sort_order").order("sort_order").order("created_at");
