@@ -10,7 +10,9 @@ This is the private, always-on playout worker. It is not deployed to GitHub Page
 - Publishes HLS segments and the live manifest to Cloudflare R2 using the S3-compatible API.
 - Reports worker heartbeats, channel state, output process health, and errors to `crtv_broadcast_state` / `crtv_broadcast_events`.
 - Verifies the public R2 HLS manifest and a referenced segment before marking the website output healthy. The YouTube indicator confirms the FFmpeg RTMP process is running, not YouTube Studio's viewer-facing live status. Direct-media files loop during their scheduled window; live-input feeds are not looped.
-- Uses a configured fallback source when no schedule item is active and fallback is enabled.
+- Uses a configured fallback source when no schedule item is active and fallback is enabled; if a scheduled source fails during launch, attempts the channel fallback and records a recovery event.
+- Runs a 24-hour schedule preflight every five minutes, checking source types/HTTPS URLs, schedule overlaps, YouTube key configuration, and fallback readiness. Changes in findings are written to the broadcast event log.
+- Reports YouTube process state separately from HLS process, R2 manifest, and R2 segment reachability. A running RTMP process is not proof that YouTube has accepted the stream.
 - Direct-media assets loop for the duration of their scheduled window; live-input feeds are passed through without file looping.
 - Schedule recurrence (`repeat_rule`) is not executed yet; create explicit dated schedule entries for each playout window.
 
