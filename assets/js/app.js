@@ -166,7 +166,7 @@
       if(error||!rows?.length)return;
       data.channels=rows.map(row=>{
         const fallback=channel(row.id)||{};
-        return {id:row.id,number:String(row.channel_number).padStart(3,"0"),name:row.name,genre:row.genre||"Programming",description:row.description||"",playlistId:row.playlist_id||"",videoId:row.video_id||"",streamUrl:row.stream_url||"",art:row.artwork_url||fallback.art||"",accent:fallback.accent||"#a83a45",status:row.playlist_id?"PLAYLIST CONNECTED":"SOURCE NOT SET",is_featured:!!row.is_featured,logo_url:row.logo_url||""};
+        return {id:row.id,number:String(row.channel_number).padStart(3,"0"),name:row.name,genre:row.genre||"Programming",description:row.description||"",playlistId:row.playlist_id||"",videoId:row.video_id||"",streamUrl:row.stream_url||"",art:row.artwork_url||fallback.art||"",accent:fallback.accent||"#a83a45",status:row.playlist_id?"PLAYLIST CONNECTED":"SOURCE NOT SET",is_featured:!!row.is_featured,logo_url:row.logo_url||"",playlists:fallback.playlists||[]};
       });
       const {data:broadcastRows}=await client.from("crtv_broadcast_state").select("channel_id,status,stream_detail,heartbeat_at").in("status",["on_air","fallback"]);
       const broadcastMap=new Map((broadcastRows||[]).map(row=>[row.channel_id,row]));
