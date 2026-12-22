@@ -135,9 +135,9 @@
   const startHomeHeroRotation = () => {
     const heroEl=$("[data-home-hero]");if(!heroEl)return;
     if(homeHeroTimer)clearInterval(homeHeroTimer);
-    const slides=[{type:"welcome"},...data.channels.filter(c=>c.is_active!==false).map(c=>({type:"channel",channel:c}))];
+    const slides=[{type:"welcome"},...(data.heroBanners||[]).map(b=>({type:"banner",banner:b})),...data.channels.filter(c=>c.is_active!==false).map(c=>({type:"channel",channel:c}))];
     const dotsEl=heroEl.querySelector("[data-home-hero-pager]");
-    if(dotsEl)dotsEl.innerHTML=slides.map((slide,i)=>"<button type=\u0022button\u0022 class=\u0022hero-slide-dot"+(i===0?" active":"")+"\u0022 data-home-hero-index=\u0022"+i+"\u0022 aria-label=\u0022"+(i===0?"Welcome to CrowRules TV":"Show channel "+String(slide.channel.number).padStart(3,"0")+": "+slide.channel.name)+"\u0022 aria-pressed=\u0022"+(i===0?"true":"false")+"\u0022></button>").join("");
+    if(dotsEl)dotsEl.innerHTML=slides.map((slide,i)=>"<button type=\u0022button\u0022 class=\u0022hero-slide-dot"+(i===0?" active":"")+"\u0022 data-home-hero-index=\u0022"+i+"\u0022 aria-label=\u0022"+(slide.type==="welcome"?"Welcome to CrowRules TV":slide.type==="banner"?"Featured banner: "+slide.banner.title:"Show channel "+String(slide.channel.number).padStart(3,"0")+": "+slide.channel.name)+"\u0022 aria-pressed=\u0022"+(i===0?"true":"false")+"\u0022></button>").join("");
     const dots=[...heroEl.querySelectorAll("[data-home-hero-index]")];
     const art=heroEl.querySelector("[data-home-hero-art]"),title=heroEl.querySelector("[data-home-hero-title]"),description=heroEl.querySelector("[data-home-hero-description]"),label=heroEl.querySelector("[data-home-hero-label]"),number=heroEl.querySelector("[data-home-hero-number]"),copy=heroEl.querySelector("[data-home-hero-copy]");
     const welcome="<div class=\u0022welcome-hero-ctas\u0022><a class=\u0022welcome-cta youtube\u0022 href=\u0022https://www.youtube.com/@CrowRules_TV\u0022 target=\u0022_blank\u0022 rel=\u0022noopener noreferrer\u0022><b>SUBSCRIBE</b><span>@CrowRules_TV</span><small>YouTube channel</small></a><a class=\u0022welcome-cta youtube\u0022 href=\u0022https://www.youtube.com/@CrowRulesEntertainment\u0022 target=\u0022_blank\u0022 rel=\u0022noopener noreferrer\u0022><b>SUBSCRIBE</b><span>@CrowRulesEntertainment</span><small>YouTube channel</small></a><a class=\u0022welcome-cta facebook\u0022 href=\u0022https://www.facebook.com/groups/2304999743320992\u0022 target=\u0022_blank\u0022 rel=\u0022noopener noreferrer\u0022><b>JOIN OUR GROUP</b><span>Facebook Community</span></a><a class=\u0022welcome-cta facebook\u0022 href=\u0022https://www.facebook.com/CrowRulesEntertainment\u0022 target=\u0022_blank\u0022 rel=\u0022noopener noreferrer\u0022><b>FOLLOW US</b><span>Facebook</span></a><a class=\u0022welcome-cta discord\u0022 href=\u0022https://discord.gg/TpkppurR8h\u0022 target=\u0022_blank\u0022 rel=\u0022noopener noreferrer\u0022><b>JOIN DISCORD</b><span>Meet the community</span></a></div>";
@@ -149,6 +149,12 @@
         if(description)description.textContent="Discover original shows, community conversations, gaming and stories from the Pacific Northwest. Watch free and become part of the CrowRules community.";
         if(label)label.textContent="WELCOME TO YOUR FREE STREAMING NETWORK";if(number)number.textContent="WELCOME";
         if(copy&&!copy.querySelector(".welcome-hero-ctas")){copy.querySelector(".actions")?.remove();copy.insertAdjacentHTML("beforeend",welcome);}
+      }else if(slide.type==="banner"){
+        const b=slide.banner;if(copy){copy.querySelector(".welcome-hero-ctas")?.remove();copy.querySelector(".actions")?.remove();}
+        if(art)art.style.backgroundImage="url("+JSON.stringify(b.image_url||"")+")";
+        if(title)title.textContent=b.title||"CrowRules TV";if(description)description.textContent=b.description||"";
+        if(label)label.textContent=b.eyebrow||"CROWRULES TV · FEATURED";if(number)number.textContent="FEATURED";
+        if(copy){const group=document.createElement("div");group.className="welcome-hero-ctas";[[b.cta_label,b.cta_url],[b.secondary_cta_label,b.secondary_cta_url]].forEach((item,index)=>{if(!item[0]||!item[1])return;const link=document.createElement("a");link.className="welcome-cta";link.href=item[1];link.target="_blank";link.rel="noopener noreferrer";const kicker=document.createElement("b");kicker.textContent=index===0?"EXPLORE":"DISCOVER";const text=document.createElement("span");text.textContent=item[0];link.append(kicker,text);group.append(link);});if(group.children.length)copy.append(group);}
       }else{
         const c=slide.channel;if(copy)copy.querySelector(".welcome-hero-ctas")?.remove();if(art)art.style.backgroundImage="url("+JSON.stringify(c.art||"")+")";
         if(title)title.textContent=c.name;if(description)description.textContent=c.description||c.genre+" programming from CrowRules TV.";
@@ -381,6 +387,8 @@
       const client=missionClient||(missionClient=window.supabase.createClient(cfg.url,cfg.anonKey));
       const {data:rows,error}=await client.from("crtv_channels").select("id,channel_number,name,genre,description,playlist_id,video_id,stream_url,artwork_url,logo_url,is_featured,is_active,sort_order").eq("is_active",true).order("sort_order").order("channel_number");
       if(error)throw error;
+      const {data:heroRows,error:heroError}=await client.from("crtv_hero_banners").select("id,eyebrow,title,description,image_url,cta_label,cta_url,secondary_cta_label,secondary_cta_url,display_order").eq("is_active",true).order("display_order").order("created_at");
+      data.heroBanners=heroError?[]:(heroRows||[]);if(heroError)console.warn("Homepage hero banners could not be loaded:",heroError.message);
       if(!rows?.length){data.channels=[];data.schedule=[];data.featuredPrograms=[];data.missionControlConnected=true;return;}
       const {data:playlistRows,error:playlistError}=await client.from("crtv_channel_playlists").select("channel_id,title,playlist_id,sort_order").order("sort_order").order("created_at");
       if(playlistError)console.warn("Channel playlists could not be loaded:",playlistError.message);
