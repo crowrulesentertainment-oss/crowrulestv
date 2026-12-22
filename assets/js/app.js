@@ -242,7 +242,7 @@
   }
   function startMissionRealtime(){
     if(!missionClient||missionRealtimeChannel)return;
-    const watchedTables=["crtv_channels","crtv_channel_playlists","crtv_programs","crtv_broadcast_state"];
+    const watchedTables=["crtv_channels","crtv_channel_playlists","crtv_channel_fallbacks","crtv_programs","crtv_playout_schedule","crtv_output_readiness","crtv_broadcast_state","crtv_broadcast_events","crtv_incidents","crtv_broadcast_health_samples","crtv_broadcast_health_daily","crtv_incident_notifications"];
     let channel=missionClient.channel("crtv-public-channel-live-updates");
     watchedTables.forEach(table=>{
       channel=channel.on("postgres_changes",{event:"*",schema:"public",table},payload=>{
