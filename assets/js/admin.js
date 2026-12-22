@@ -239,8 +239,10 @@ async function loadOutputReadiness(){
   notice("Output readiness saved.","ok");await loadOutputReadiness();
  }));
 }
-\nasync function loadBroadcastStatus(){
- const target=$("#broadcast-status");if(!target)return;\n await loadOutputReadiness();
+
+async function loadBroadcastStatus(){
+ const target=$("#broadcast-status");if(!target)return;
+ await loadOutputReadiness();
  const {data,error}=await client.from("crtv_broadcast_state").select("channel_id,status,current_title,worker_id,worker_version,heartbeat_at,stream_checked_at,stream_ok,stream_detail,last_error").order("channel_id");
  if(error){target.innerHTML='<p class="message error">Broadcast telemetry tables are not ready. Apply the CrowRules TV 3.0 migration. '+esc(error.message)+'</p>';return;}
  const rows=data||[],byId=new Map(rows.map(x=>[x.channel_id,x]));
