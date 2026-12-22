@@ -135,7 +135,7 @@
   const startHomeHeroRotation = () => {
     const heroEl=$("[data-home-hero]");if(!heroEl)return;
     if(homeHeroTimer)clearInterval(homeHeroTimer);
-    const slides=[{type:"welcome"},...(data.heroBanners||[]).map(b=>({type:"banner",banner:b})),...data.channels.filter(c=>c.is_active!==false).map(c=>({type:"channel",channel:c}))];
+    const channelBannerIds=new Set((data.heroBanners||[]).map(b=>b.channel_id).filter(Boolean));const slides=[{type:"welcome"},...(data.heroBanners||[]).map(b=>({type:"banner",banner:b})),...data.channels.filter(c=>c.is_active!==false&&!channelBannerIds.has(c.id)).map(c=>({type:"channel",channel:c}))];
     const dotsEl=heroEl.querySelector("[data-home-hero-pager]");
     if(dotsEl)dotsEl.innerHTML=slides.map((slide,i)=>"<button type=\u0022button\u0022 class=\u0022hero-slide-dot"+(i===0?" active":"")+"\u0022 data-home-hero-index=\u0022"+i+"\u0022 aria-label=\u0022"+(slide.type==="welcome"?"Welcome to CrowRules TV":slide.type==="banner"?"Featured banner: "+slide.banner.title:"Show channel "+String(slide.channel.number).padStart(3,"0")+": "+slide.channel.name)+"\u0022 aria-pressed=\u0022"+(i===0?"true":"false")+"\u0022></button>").join("");
     const dots=[...heroEl.querySelectorAll("[data-home-hero-index]")];
@@ -387,8 +387,8 @@
       const client=missionClient||(missionClient=window.supabase.createClient(cfg.url,cfg.anonKey));
       const {data:rows,error}=await client.from("crtv_channels").select("id,channel_number,name,genre,description,playlist_id,video_id,stream_url,artwork_url,logo_url,is_featured,is_active,sort_order").eq("is_active",true).order("sort_order").order("channel_number");
       if(error)throw error;
-      const {data:heroRows,error:heroError}=await client.from("crtv_hero_banners").select("id,eyebrow,title,description,image_url,cta_label,cta_url,secondary_cta_label,secondary_cta_url,display_order").eq("is_active",true).order("display_order").order("created_at");
-      data.heroBanners=heroError?[]:(heroRows||[]);if(heroError)console.warn("Homepage hero banners could not be loaded:",heroError.message);
+      const {data:heroRows,error:heroError}=await client.from("crtv_hero_banners").select("id,channel_id,eyebrow,title,description,image_url,cta_label,cta_url,secondary_cta_label,secondary_cta_url,display_order").eq("is_active",true).order("display_order").order("created_at");
+      data.heroBanners=heroError?[]:(heroRows||[]).filter(b=>!b.channel_id||(rows||[]).some(channel=>channel.id===b.channel_id));if(heroError)console.warn("Homepage hero banners could not be loaded:",heroError.message);
       if(!rows?.length){data.channels=[];data.schedule=[];data.featuredPrograms=[];data.missionControlConnected=true;return;}
       const {data:playlistRows,error:playlistError}=await client.from("crtv_channel_playlists").select("channel_id,title,playlist_id,sort_order").order("sort_order").order("created_at");
       if(playlistError)console.warn("Channel playlists could not be loaded:",playlistError.message);
