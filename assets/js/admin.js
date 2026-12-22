@@ -4,7 +4,7 @@ const cfg=window.CR_SUPABASE_CONFIG||{};
 const $=s=>document.querySelector(s);
 const notice=(msg,type="")=>{const n=$("#notice");n.textContent=msg;n.className="message "+type;n.classList.remove("hidden");};
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let client=null,channels=[];
+let client=null,channels=[],broadcastRefreshTimer=null,broadcastRefreshBusy=false;
 const allowed=user=>["network_admin","network_owner"].includes(user?.app_metadata?.role);
 const showDashboard=on=>{$("#login-panel").classList.toggle("hidden",on);$("#dashboard").classList.toggle("hidden",!on);};
 async function loadChannels(){
@@ -142,9 +142,11 @@ async function loadBroadcastStatus(){
  }).join("")||'<p class="muted">No channels configured.</p>';
 }
 async function enter(user){
- if(!allowed(user)){await client.auth.signOut();showDashboard(false);notice("Access denied. This account is not assigned a network_admin or network_owner app_metadata role.","error");return;}
+ if(!allowed(user)){if(broadcastRefreshTimer){clearInterval(broadcastRefreshTimer);broadcastRefreshTimer=null;}await client.auth.signOut();showDashboard(false);notice("Access denied. This account is not assigned a network_admin or network_owner app_metadata role.","error");return;}
  showDashboard(true);notice("Authenticated as "+user.email+".","ok");
  try{await loadChannels();await loadPrograms();await loadPlayout();await loadBroadcastStatus();}catch(e){notice("Database setup required: "+e.message+". Apply supabase/schema.sql plus both CrowRules TV 3.0 migrations, then check Data API access.","error");}
+ if(broadcastRefreshTimer)clearInterval(broadcastRefreshTimer);
+ broadcastRefreshTimer=setInterval(async()=>{if(broadcastRefreshBusy||!client)return;broadcastRefreshBusy=true;try{await loadBroadcastStatus();}catch(e){console.warn("Broadcast telemetry refresh failed:",e.message);}finally{broadcastRefreshBusy=false;}},15000);
 }
 function parseYouTubeVideoId(value){
  const raw=String(value||"").trim();
@@ -227,7 +229,7 @@ async function init(){
  $("#cancel-program-edit").addEventListener("click",()=>{const form=$("#program-form");delete form.dataset.editingId;form.reset();$("#program-runtime").value="";delete $("#program-runtime").dataset.seconds;delete $("#program-video").dataset.videoId;$("#program-submit").textContent="Add schedule entry";$("#cancel-program-edit").hidden=true;$("#runtime-status").textContent="Runtime is read from the selected public YouTube video. End time is calculated from start time + runtime.";notice("Schedule edit cancelled.","ok");});
  $("#program-video").addEventListener("input",()=>{delete $("#program-video").dataset.videoId;delete $("#program-runtime").dataset.seconds;$("#program-runtime").value="";$("#program-end").value="";$("#runtime-status").textContent="Episode changed. Fetch its actual runtime again before saving.";});
  const {data:{session}}=await client.auth.getSession();if(session?.user)await enter(session.user);
- client.auth.onAuthStateChange((_event,session)=>{if(session?.user)enter(session.user);else showDashboard(false);});
+ client.auth.onAuthStateChange((_event,session)=>{if(session?.user)enter(session.user);else{if(broadcastRefreshTimer){clearInterval(broadcastRefreshTimer);broadcastRefreshTimer=null;}showDashboard(false);}});
 }
 init();
 })();
