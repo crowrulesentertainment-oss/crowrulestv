@@ -136,4 +136,5 @@ select
   )::integer as unhealthy_count
 from public.crtv_broadcast_health_samples
 group by channel_id, sampled_at::date;
+revoke all on public.crtv_broadcast_health_daily from anon, authenticated;
 grant select on public.crtv_broadcast_health_daily to authenticated;
