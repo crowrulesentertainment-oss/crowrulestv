@@ -510,14 +510,15 @@ async function fetchPlaylistVideoRuntime(videoId){
  });
 }
 async function generatePlaylistGuide(){
- const button=$("#generate-playlist-guide"),startInput=$("#playlist-guide-start"),daysInput=$("#playlist-guide-days");
+ const button=$("#generate-playlist-guide"),startInput=$("#playlist-guide-start"),daysInput=$("#playlist-guide-days"),mode=$("#playlist-guide-mode");
  if(!button||button.disabled)return;
- const start=new Date(startInput.value),days=Math.max(1,Math.min(365,Number(daysInput.value)||7));
+ const start=new Date(startInput.value),days=Math.max(1,Math.min(365,Number(daysInput.value)||7)),operation=mode?.value||"update";
  if(!startInput.value||Number.isNaN(start.getTime())){notice("Choose a valid schedule start time.","error");return;}
  const horizon=new Date(start.getTime()+days*86400000),targets=channels.filter(c=>c.is_active!==false&&(c.playlists?.length||c.playlist_id));
  if(!targets.length){notice("No active channels have YouTube playlists saved. Add playlists in Channel Management first.","error");return;}
+ if(operation==="recreate"&&!window.confirm("RECREATE SCHEDULE? This permanently deletes EVERY program entry, including manually added programs, for the selected date range on ALL active playlist-enabled channels. Entries outside this range are not changed. Continue?"))return;
  button.disabled=true;button.textContent="Reading playlists…";
- const report=[],allInserts=[];
+ const report=[],prepared=[];
  try{
   for(const ch of targets){
    const playlistRows=(ch.playlists?.length?ch.playlists:[{title:ch.name,playlist_id:ch.playlist_id}]).filter(p=>p.playlist_id);
@@ -528,15 +529,11 @@ async function generatePlaylistGuide(){
     catch(error){report.push("CH "+ch.channel_number+": "+playlist.title+" — "+error.message);continue;}
     for(let i=0;i<ids.length;i++){const id=ids[i];if(!seen.has(id)){seen.add(id);videos.push({id,playlistTitle:playlist.title||ch.name,playlistId:playlist.playlist_id,position:i+1});}}
    }
-   if(!videos.length){report.push("CH "+ch.channel_number+": no readable public playlist videos.");continue;}
-   const {data:existing,error:existingError}=await client.from("crtv_programs").select("id,title").eq("channel_id",ch.id).lt("starts_at",horizon.toISOString()).gt("ends_at",start.toISOString()).limit(1);
-   if(existingError)throw new Error("Could not check existing schedule for CH "+ch.channel_number+": "+existingError.message);
-   if(existing?.length){report.push("CH "+ch.channel_number+": skipped to protect existing scheduled entries.");continue;}
+   if(!videos.length){report.push("CH "+ch.channel_number+": no readable public playlist videos; left unchanged.");continue;}
    button.textContent="Checking runtimes · CH "+ch.channel_number+" · 0/"+videos.length;
    const resolved=[];
    for(let i=0;i<videos.length;i++){
-    const video=videos[i];
-    button.textContent="Checking runtimes · CH "+ch.channel_number+" · "+(i+1)+"/"+videos.length;
+    const video=videos[i];button.textContent="Checking runtimes · CH "+ch.channel_number+" · "+(i+1)+"/"+videos.length;
     try{
      const [seconds,metaResponse]=await Promise.all([
       fetchPlaylistVideoRuntime(video.id),
@@ -545,27 +542,54 @@ async function generatePlaylistGuide(){
      resolved.push({...video,seconds,title:metaResponse?.title||video.playlistTitle+" · Episode "+video.position});
     }catch(error){report.push("CH "+ch.channel_number+": skipped "+video.id+" ("+error.message+")");}
    }
-   if(!resolved.length){report.push("CH "+ch.channel_number+": no videos had a verified runtime.");continue;}
-   let cursor=start.getTime(),index=0,count=0;
-   while(cursor<horizon.getTime()&&count<20000){
+   if(!resolved.length){report.push("CH "+ch.channel_number+": no verified runtimes; left unchanged.");continue;}
+   const rows=[];let from=0;
+   while(true){
+    const {data,error}=await client.from("crtv_programs").select("id,title,description,starts_at,ends_at").eq("channel_id",ch.id).lt("starts_at",horizon.toISOString()).gt("ends_at",start.toISOString()).order("starts_at").range(from,from+999);
+    if(error)throw new Error("Could not read existing schedule for CH "+ch.channel_number+": "+error.message);
+    rows.push(...(data||[]));if(!data||data.length<1000)break;from+=1000;
+   }
+   const generated=rows.filter(row=>String(row.description||"").startsWith("Automatically scheduled from "));
+   const remove=operation==="recreate"?rows:generated;
+   const protectedRows=operation==="recreate"?[]:rows.filter(row=>!String(row.description||"").startsWith("Automatically scheduled from "));
+   prepared.push({channel:ch,removeIds:remove.map(row=>row.id),protectedRows,resolved});
+  }
+  if(!prepared.length){notice(report.join(" | ")||"No channels were ready; no schedule changes were made.","error");return;}
+  const allInserts=[];
+  for(const item of prepared){
+   const {channel:ch,protectedRows,resolved}=item;
+   let cursor=start.getTime(),index=0,count=0,guard=0;
+   const blocks=protectedRows.map(row=>({start:new Date(row.starts_at).getTime(),end:new Date(row.ends_at).getTime()})).filter(x=>Number.isFinite(x.start)&&Number.isFinite(x.end)&&x.end>x.start).sort((x,y)=>x.start-y.start);
+   while(cursor<horizon.getTime()&&count<20000&&guard++<50000){
+    const covering=blocks.find(block=>block.start<=cursor&&block.end>cursor);
+    if(covering){cursor=covering.end;continue;}
+    const next=blocks.find(block=>block.start>cursor);
     const video=resolved[index%resolved.length],end=cursor+video.seconds*1000;
     if(end>horizon.getTime())break;
+    if(next&&end>next.start){
+     const gap=next.start-cursor,shortest=Math.min(...resolved.map(v=>v.seconds))*1000;
+     if(gap<shortest){cursor=next.end;continue;}
+     index++;continue;
+    }
     allInserts.push({channel_id:ch.id,title:video.title.slice(0,120),description:"Automatically scheduled from "+video.playlistTitle+" · Playlist rotation repeats in order.",video_id:video.id,duration_seconds:video.seconds,starts_at:new Date(cursor).toISOString(),ends_at:new Date(end).toISOString(),is_published:true,is_featured:false});
     cursor=end;index++;count++;
    }
-   report.push("CH "+ch.channel_number+" "+ch.name+": "+count+" episodes scheduled from "+resolved.length+" verified playlist videos.");
+   report.push("CH "+ch.channel_number+" "+ch.name+": "+count+" playlist episodes prepared; "+item.removeIds.length+" old entries will be replaced; "+protectedRows.length+" manual entries preserved.");
   }
-  if(!allInserts.length){notice(report.join(" | ")||"No schedule entries were generated.","error");return;}
+  const deleteIds=prepared.flatMap(item=>item.removeIds);
+  for(let i=0;i<deleteIds.length;i+=100){
+   const {error}=await client.from("crtv_programs").delete().in("id",deleteIds.slice(i,i+100));
+   if(error)throw new Error("Could not remove old schedule entries: "+error.message+". Earlier delete batches may already have completed.");
+  }
   for(let i=0;i<allInserts.length;i+=100){
    const {error}=await client.from("crtv_programs").insert(allInserts.slice(i,i+100));
-   if(error)throw new Error("Schedule insert failed after "+i+" entries: "+error.message);
+   if(error)throw new Error("Schedule insert failed after "+i+" new entries: "+error.message);
   }
   await loadPrograms();
-  notice("Published "+allInserts.length+" TV Guide entries across "+targets.length+" playlist-enabled channels. "+report.join(" | "),"ok");
- }catch(error){notice("Playlist schedule generation stopped: "+error.message+(report.length?" "+report.join(" | "):""),"error");}
- finally{button.disabled=false;button.textContent="Generate 24/7 playlist schedule";}
+  notice((operation==="recreate"?"Recreated":"Updated")+" schedule: published "+allInserts.length+" playlist entries and removed "+deleteIds.length+" prior entries. "+report.join(" | "),"ok");
+ }catch(error){notice("Playlist schedule operation stopped: "+error.message+(report.length?" "+report.join(" | "):""),"error");}
+ finally{button.disabled=false;button.textContent="Apply playlist schedule";}
 }
-
 async function fetchYouTubeRuntime(videoId){
  const YT=await loadYouTubeIframeApi(),host=$("#youtube-runtime-player");host.innerHTML="";
  return new Promise((resolve,reject)=>{
