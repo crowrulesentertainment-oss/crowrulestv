@@ -6,7 +6,8 @@ const notice=(msg,type="")=>{const n=$("#notice");n.textContent=msg;n.className=
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let client=null,channels=[],broadcastRefreshTimer=null,broadcastRefreshBusy=false;
 const channelSavedAt=new Map();
-let visualScheduleDate=new Date().toLocaleDateString("en-CA");
+const visualDayKey=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
+let visualScheduleDate=visualDayKey(new Date());
 let visualSchedulePrograms=[];
 
 const allowed=user=>["network_admin","network_owner"].includes(user?.app_metadata?.role);
@@ -115,7 +116,7 @@ function renderVisualSchedule(programs){
    e.preventDefault();track.classList.remove("drop-target");
    const id=e.dataTransfer.getData("text/plain"),p=visualSchedulePrograms.find(x=>x.id===id);if(!p)return;
    const rect=track.getBoundingClientRect(),ratio=Math.max(0,Math.min(.9999,(e.clientX-rect.left)/rect.width));
-   const minutes=Math.round(ratio*1440/30)*30,newStart=new Date(start.getTime()+minutes*60000),duration=new Date(p.ends_at)-new Date(p.starts_at),newEnd=new Date(newStart.getTime()+duration),channelId=track.dataset.trackChannel;
+   const minutes=Math.min(1410,Math.round(ratio*1440/30)*30),newStart=new Date(start.getTime()+minutes*60000),duration=new Date(p.ends_at)-new Date(p.starts_at),newEnd=new Date(newStart.getTime()+duration),channelId=track.dataset.trackChannel;
    if(newStart.getTime()===new Date(p.starts_at).getTime()&&channelId===p.channel_id)return;
    if(newEnd.getTime()<=newStart.getTime()){notice("Invalid schedule duration. Nothing was changed.","error");return;}
    const {data:conflicts,error:conflictError}=await client.from("crtv_programs").select("id,title").eq("channel_id",channelId).eq("is_published",true).neq("id",id).lt("starts_at",newEnd.toISOString()).gt("ends_at",newStart.toISOString()).limit(10);
@@ -135,7 +136,7 @@ function renderVisualSchedule(programs){
 }
 function bindVisualScheduleControls(){
  const picker=$("#mc-day-picker");if(picker){picker.value=visualScheduleDate;picker.onchange=()=>{if(picker.value){visualScheduleDate=picker.value;renderVisualSchedule(visualSchedulePrograms);}};}
- $("#mc-day-prev")?.addEventListener("click",()=>{const d=new Date(visualScheduleDate+"T00:00:00");d.setDate(d.getDate()-1);visualScheduleDate=d.toLocaleDateString("en-CA");renderVisualSchedule(visualSchedulePrograms);});
+ $("#mc-day-prev")?.addEventListener("click",()=>{const d=new Date(visualScheduleDate+"T00:00:00");d.setDate(d.getDate()-1);visualScheduleDate=visualDayKey(d);renderVisualSchedule(visualSchedulePrograms);});
  $("#mc-day-next")?.addEventListener("click",()=>{const d=new Date(visualScheduleDate+"T00:00:00");d.setDate(d.getDate()+1);visualScheduleDate=d.toLocaleDateString("en-CA");renderVisualSchedule(visualSchedulePrograms);});
 }
 async function loadPrograms(){
