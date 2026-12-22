@@ -26,7 +26,7 @@
   const viewerCountMarkup = c => `<span class="channel-viewers" data-viewer-count="${esc(c.id)}"><i></i><b>—</b> WATCHING NOW</span>`;
   const card = c => `<a class="channel-card" href="${channelUrl(c.id)}" style="--art:url('${esc(c.art)}')"><div class="channel-card-inner"><div>${c.logo_url?`<img class="channel-logo" src="${esc(c.logo_url)}" alt="" loading="lazy">`:""}<span class="channel-number">CHANNEL ${esc(c.number)}</span><h3>${esc(c.name)}</h3><p>${esc(c.genre)} · ${esc(c.status)}</p>${viewerCountMarkup(c)}</div><span class="channel-arrow">↗</span></div></a>`;
   const player = c => {
-    if(c.isLiveInput && c.streamUrl && /^https:\/\//i.test(c.streamUrl)) return `<video id="crtv-stream-player" data-channel="${esc(c.id)}" src="${esc(c.streamUrl)}" controls playsinline preload="metadata"></video>`;
+    if(c.isLiveOutput && c.streamUrl && /^https:\/\//i.test(c.streamUrl)) return `<video id="crtv-stream-player" data-channel="${esc(c.id)}" src="${esc(c.streamUrl)}" controls playsinline preload="metadata"></video>`;
     const scheduledVideo=c.currentProgram?.video_id||"";
     const playlistChoices=(c.playlists||[]).filter(p=>p.id);
     if(!playlistChoices.length&&c.playlistId)playlistChoices.push({title:c.name+" — Main Playlist",id:c.playlistId});
@@ -173,11 +173,26 @@
     heroEl.addEventListener("mouseleave",()=>{if(!homeHeroTimer)restart();});
     paint(homeHeroIndex);restart();
   };
+  function initChannelStreamPlayer(){
+    const video=$("#crtv-stream-player");if(!video)return;
+    const channelId=video.dataset.channel;
+    const fallback=()=>{const item=data.channels.find(c=>c.id===channelId);if(item){item.isLiveOutput=false;item.streamUrl="";render();}};
+    video.addEventListener("error",fallback,{once:true});
+    if(video.canPlayType("application/vnd.apple.mpegurl")){video.play().catch(()=>{});return;}
+    if(window.Hls&&window.Hls.isSupported()){
+      const hls=new window.Hls({enableWorker:true,lowLatencyMode:true});
+      hls.loadSource(video.src);hls.attachMedia(video);
+      hls.on(window.Hls.Events.MANIFEST_PARSED,()=>video.play().catch(()=>{}));
+      hls.on(window.Hls.Events.ERROR,(_,data)=>{if(data.fatal){hls.destroy();fallback();}});
+      window.addEventListener("pagehide",()=>hls.destroy(),{once:true});
+    }else fallback();
+  }
   const render = () => {
     const app=$("#app");
     app.innerHTML = page==="live"?live():page==="guide"?guide():page==="ondemand"?ondemand():page==="channel"?channelPage():home();
     $("#menu-toggle")?.addEventListener("click",()=>$("#main-nav")?.classList.toggle("open"));
     enhance();
+    if(page==="channel") initChannelStreamPlayer();
     if(page==="home") startHomeHeroRotation();
     if(page==="guide"){
       $("#epg-day-picker")?.addEventListener("change",e=>{if(e.target.value){epgSelectedDate=e.target.value;render();}});
@@ -373,7 +388,7 @@
       try{
         const channelId=page==="channel"?new URLSearchParams(location.search).get("id"):"";
         const previousChannel=channelId?data.channels.find(item=>item.id===channelId):null;
-        const previousLiveInput=previousChannel?.isLiveInput===true;
+        const previousLiveInput=previousChannel?.isLiveOutput===true;
         const previousHomeHeroSignature=page==="home"?JSON.stringify({banners:data.heroBanners||[],channels:data.channels||[]}):"";
         await hydrateFromSupabase();
         if(page==="home"){try{await refreshHeroBanners();}catch(heroError){console.warn("Homepage hero refresh failed:",heroError);}}
@@ -381,7 +396,7 @@
         // only when a live contribution starts or ends, so the channel switches
         // back to its normal scheduled/playlist source without resetting playback.
         const nextChannel=channelId?data.channels.find(item=>item.id===channelId):null;
-        const liveInputChanged=!!channelId&&previousLiveInput!==(nextChannel?.isLiveInput===true);
+        const liveInputChanged=!!channelId&&previousLiveInput!==(nextChannel?.isLiveOutput===true);
         if(page==="home"){const nextHomeHeroSignature=JSON.stringify({banners:data.heroBanners||[],channels:data.channels||[]});if(previousHomeHeroSignature!==nextHomeHeroSignature){homeHeroIndex=0;render();}}
         else if(page!=="channel"||liveInputChanged)render();
         if(missionRealtimeStatus!=="SUBSCRIBED")updateRealtimeIndicator("polling","● AUTO-REFRESH ACTIVE · POLLING");
@@ -497,8 +512,8 @@
         try{detail=typeof state.stream_detail==="string"?JSON.parse(state.stream_detail||"{}"):(state.stream_detail||{});liveUrl=detail.hls_url||detail.playback_url||"";}catch{}
         const stateName=state.status||"offline";
         const heartbeatFresh=!!state.heartbeat_at&&(Date.now()-new Date(state.heartbeat_at).getTime())<45000;
-        const isLiveInput=stateName==="on_air"&&heartbeatFresh&&detail.is_live_input===true;
-        return {id:row.id,number:String(row.channel_number).padStart(3,"0"),name:row.name,genre:row.genre||"Programming",description:row.description||"",playlistId:row.playlist_id||"",videoId:row.video_id||"",streamUrl:isLiveInput?(liveUrl||row.stream_url||""):"",isLiveInput,art:row.artwork_url||fallback.art||"",accent:fallback.accent||"#a83a45",status:stateName==="on_air"?"ON AIR":stateName==="fallback"?"NETWORK FALLBACK":row.playlist_id?"PLAYLIST CONNECTED":"SOURCE NOT SET",is_featured:!!row.is_featured,logo_url:row.logo_url||"",playlists:playlistMap.get(row.id)||[],broadcastStatus:stateName,heartbeat_at:state.heartbeat_at||null,stream_checked_at:state.stream_checked_at||null,stream_ok:state.stream_ok,last_error:state.last_error||""};
+        const isLiveOutput=["on_air","fallback"].includes(stateName)&&heartbeatFresh&&state.stream_ok===true&&/^https:\/\//i.test(liveUrl);
+        return {id:row.id,number:String(row.channel_number).padStart(3,"0"),name:row.name,genre:row.genre||"Programming",description:row.description||"",playlistId:row.playlist_id||"",videoId:row.video_id||"",streamUrl:isLiveOutput?liveUrl:"",isLiveOutput,art:row.artwork_url||fallback.art||"",accent:fallback.accent||"#a83a45",status:stateName==="on_air"?"ON AIR":stateName==="fallback"?"NETWORK FALLBACK":row.playlist_id?"PLAYLIST CONNECTED":"SOURCE NOT SET",is_featured:!!row.is_featured,logo_url:row.logo_url||"",playlists:playlistMap.get(row.id)||[],broadcastStatus:stateName,heartbeat_at:state.heartbeat_at||null,stream_checked_at:state.stream_checked_at||null,stream_ok:state.stream_ok,last_error:state.last_error||""};
       });
       // Channel-linked hero slides follow the current Channel Management record.
       const channelById=new Map(data.channels.map(item=>[item.id,item]));
