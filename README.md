@@ -34,6 +34,15 @@ A playlist embed plays the playlist sequence; it is not a guaranteed linear 24/7
 
 Only the public publishable/anon key belongs in the browser. Never expose a service-role or secret key. RLS permits public read access to active channels and published programs; writes require the trusted app_metadata role claim.
 
+## CrowRules TV 2.0 Broadcast Operations
+- Full-screen player mode and channel-number jump control.
+- Schedule-driven Now & Next EPG cards using published Supabase program times.
+- Administrator-managed channel logos, featured channel spotlight, and optional direct HTTPS stream sources.
+- Continue Watching resume position for direct HTML5 video streams where the browser exposes playback time. YouTube embeds do not expose reliable episode progress to this site.
+- Supabase playout schedule table (`crtv_playout_schedule`) is the queue foundation for a future always-on playout worker.
+
+To activate the 2.0 database fields, re-run the updated `supabase/schema.sql` in the Supabase SQL Editor. Add logo URLs, mark featured channels, and optionally provide a direct HTTPS media stream URL in Mission Control. Direct streams must be media files or browser-compatible stream URLs and must permit playback from this site.
+
 ## Current limitations
 - The six channels are channel destinations, not six independent always-on broadcasts.
 - Playlist IDs are intentionally blank until verified playlist sources are assigned.
