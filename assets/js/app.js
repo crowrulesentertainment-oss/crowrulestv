@@ -239,7 +239,7 @@
     const playAt=index=>{
       if(disposed||!apiReady||index>=items.length)return;active=index;const program=items[index];if(transitionTimer)clearTimeout(transitionTimer);
       const startsAt=new Date(program.starts_at).getTime(),endsAt=new Date(program.ends_at).getTime(),delay=Math.max(0,startsAt-Date.now());
-      const begin=()=>{if(disposed||!apiReady)return;if(Date.now()>=endsAt){playAt(index+1);return;}const startSeconds=Math.max(0,Math.floor((Date.now()-startsAt)/1000));apiPlayer.loadVideoById({videoId:program.video_id,startSeconds});transitionTimer=setTimeout(()=>playAt(index+1),Math.max(0,endsAt-Date.now()));const nowPlaying=$(".channel-schedule-columns section .channel-program.current b");if(nowPlaying)nowPlaying.textContent=program.title;};
+      const begin=()=>{if(disposed||!apiReady)return;if(Date.now()>=endsAt){playAt(index+1);return;}const startSeconds=Math.max(0,Math.floor((Date.now()-startsAt)/1000));const loadedVideo=apiPlayer.getVideoData?.().video_id||"";if(loadedVideo!==program.video_id){apiPlayer.loadVideoById({videoId:program.video_id,startSeconds});}else{const currentTime=apiPlayer.getCurrentTime?.()||0;if(Math.abs(currentTime-startSeconds)>8)apiPlayer.seekTo(startSeconds,true);apiPlayer.playVideo();}transitionTimer=setTimeout(()=>playAt(index+1),Math.max(0,endsAt-Date.now()));const nowPlaying=$(".channel-schedule-columns section .channel-program.current b");if(nowPlaying)nowPlaying.textContent=program.title;};
       if(delay)transitionTimer=setTimeout(begin,delay);else begin();
     };
     loadApi().then(()=>{if(disposed||!document.body.contains(frame))return;apiPlayer=new YT.Player(frame,{events:{onReady:()=>{apiReady=true;playAt(active);},onStateChange:event=>{if(event.data===YT.PlayerState.ENDED&&active<items.length-1)playAt(active+1);},onError:event=>console.warn("CrowRules TV scheduled video could not play:",event.data)}});}).catch(error=>console.warn("CrowRules TV scheduled playback could not initialize:",error));
@@ -265,11 +265,10 @@
       if(missionRefreshRunning)return;
       missionRefreshRunning=true;
       try{
-        const activePlayer=page==="channel"?$("#app .player-frame")?.firstElementChild:null;
-        const activePlayerSrc=activePlayer&&["IFRAME","VIDEO"].includes(activePlayer.tagName)?activePlayer.getAttribute("src"):null;
-        await hydrateFromSupabase();render();
-        const nextPlayer=page==="channel"?$("#app .player-frame")?.firstElementChild:null;
-        if(activePlayerSrc&&nextPlayer&&nextPlayer.getAttribute("src")===activePlayerSrc)nextPlayer.replaceWith(activePlayer);
+        await hydrateFromSupabase();
+        // Never rebuild a channel page during playback. Replacing or detaching an
+        // iframe can reset its browsing context and produce recurring black flashes.
+        if(page!=="channel")render();
         if(missionRealtimeStatus!=="SUBSCRIBED")updateRealtimeIndicator("polling","● AUTO-REFRESH ACTIVE · POLLING");
       }catch(error){console.warn("Mission Control refresh failed:",error);updateRealtimeIndicator("error","LIVE UPDATE · RETRYING");}
       finally{missionRefreshRunning=false;}
