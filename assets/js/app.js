@@ -228,29 +228,19 @@
     }
   }
   function startScheduledChannelPlayback(currentChannel){
-    const frame=$("#crtv-channel-iframe");
-    if(!frame||frame.dataset.scheduledVideo!=="true")return;
+    const frame=$("#crtv-channel-iframe");if(!frame||frame.dataset.scheduledVideo!=="true")return;
     const items=(data.schedule||[]).filter(p=>p.channel_id===currentChannel.id&&p.video_id&&p.is_published!==false&&new Date(p.ends_at).getTime()>Date.now()).sort((a,b)=>new Date(a.starts_at)-new Date(b.starts_at));
-    if(!items.length)return;
-    let active=items.findIndex(p=>p.id===currentChannel.currentProgram?.id);
-    if(active<0)active=items.findIndex(p=>p.video_id===currentChannel.currentProgram?.video_id&&p.starts_at===currentChannel.currentProgram?.starts_at);
-    if(active<0)return;
+    if(!items.length)return;let active=items.findIndex(p=>p.id===currentChannel.currentProgram?.id);
+    if(active<0)active=items.findIndex(p=>p.video_id===currentChannel.currentProgram?.video_id&&p.starts_at===currentChannel.currentProgram?.starts_at);if(active<0)return;
     let apiPlayer=null,apiReady=false,transitionTimer=null,disposed=false;
-    const loadApi=()=>new Promise(resolve=>{
-      if(window.YT?.Player){resolve();return;}
-      const previous=window.onYouTubeIframeAPIReady;
-      window.onYouTubeIframeAPIReady=()=>{if(typeof previous==="function")previous();resolve();};
-      if(!document.querySelector('script[data-crtv-youtube-api]')){const script=document.createElement("script");script.src="https://www.youtube.com/iframe_api";script.async=true;script.dataset.crtvYoutubeApi="1";document.head.append(script);}
-    });
+    const loadApi=()=>new Promise(resolve=>{if(window.YT?.Player){resolve();return;}const previous=window.onYouTubeIframeAPIReady;window.onYouTubeIframeAPIReady=()=>{if(typeof previous==="function")previous();resolve();};if(!document.querySelector('script[data-crtv-youtube-api]')){const script=document.createElement("script");script.src="https://www.youtube.com/iframe_api";script.async=true;script.dataset.crtvYoutubeApi="1";document.head.append(script);}});
     const playAt=index=>{
-      if(disposed||!apiReady||index>=items.length)return;
-      active=index;const program=items[index],start=Math.max(0,Math.floor((Date.now()-new Date(program.starts_at).getTime())/1000));
-      apiPlayer.loadVideoById({videoId:program.video_id,startSeconds:start});
-      if(transitionTimer)clearTimeout(transitionTimer);
-      transitionTimer=setTimeout(()=>playAt(index+1),Math.max(0,new Date(program.ends_at).getTime()-Date.now()));
-      const nowPlaying=$(".channel-schedule-columns section .channel-program.current b");if(nowPlaying)nowPlaying.textContent=program.title;
+      if(disposed||!apiReady||index>=items.length)return;active=index;const program=items[index];if(transitionTimer)clearTimeout(transitionTimer);
+      const startsAt=new Date(program.starts_at).getTime(),endsAt=new Date(program.ends_at).getTime(),delay=Math.max(0,startsAt-Date.now());
+      const begin=()=>{if(disposed||!apiReady)return;if(Date.now()>=endsAt){playAt(index+1);return;}const startSeconds=Math.max(0,Math.floor((Date.now()-startsAt)/1000));apiPlayer.loadVideoById({videoId:program.video_id,startSeconds});transitionTimer=setTimeout(()=>playAt(index+1),Math.max(0,endsAt-Date.now()));const nowPlaying=$(".channel-schedule-columns section .channel-program.current b");if(nowPlaying)nowPlaying.textContent=program.title;};
+      if(delay)transitionTimer=setTimeout(begin,delay);else begin();
     };
-    loadApi().then(()=>{if(disposed||!document.body.contains(frame))return;apiPlayer=new YT.Player(frame,{events:{onReady:()=>{apiReady=true;playAt(active);},onStateChange:event=>{if(event.data===YT.PlayerState.ENDED&&active<items.length-1){if(transitionTimer)clearTimeout(transitionTimer);playAt(active+1);}},onError:event=>console.warn("CrowRules TV scheduled video could not play:",event.data)}});}).catch(error=>console.warn("YouTube scheduled playback could not initialize:",error));
+    loadApi().then(()=>{if(disposed||!document.body.contains(frame))return;apiPlayer=new YT.Player(frame,{events:{onReady:()=>{apiReady=true;playAt(active);},onStateChange:event=>{if(event.data===YT.PlayerState.ENDED&&active<items.length-1)playAt(active+1);},onError:event=>console.warn("CrowRules TV scheduled video could not play:",event.data)}});}).catch(error=>console.warn("CrowRules TV scheduled playback could not initialize:",error));
     window.addEventListener("pagehide",()=>{disposed=true;if(transitionTimer)clearTimeout(transitionTimer);},{once:true});
   }
   function broadcastOps(){
