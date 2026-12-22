@@ -304,6 +304,12 @@ async function loadBroadcastStatus(){
  const {data,error}=await client.from("crtv_broadcast_state").select("channel_id,status,current_title,worker_id,worker_version,heartbeat_at,stream_checked_at,stream_ok,stream_detail,last_error").order("channel_id");
  if(error){target.innerHTML='<p class="message error">Broadcast telemetry tables are not ready. Apply the CrowRules TV 3.0 migration. '+esc(error.message)+'</p>';return;}
  const rows=data||[],byId=new Map(rows.map(x=>[x.channel_id,x]));
+ // A scheduled YouTube video is actively airing in the channel player during its published time window.
+ // This includes YouTube Premieres, which should count as LIVE even without an RTMP worker heartbeat.
+ const nowIso=new Date().toISOString();
+ const {data:airingPrograms,error:airingError}=await client.from("crtv_programs").select("channel_id,title,video_id,starts_at,ends_at").eq("is_published",true).not("video_id","is",null).lte("starts_at",nowIso).gt("ends_at",nowIso);
+ const airingByChannel=new Map((airingPrograms||[]).map(p=>[p.channel_id,p]));
+ if(airingError)console.warn("Could not load currently airing scheduled YouTube videos:",airingError.message);
  const {data:preflightRows}=await client.from("crtv_broadcast_events").select("created_at,severity,message,details").eq("event_type","schedule_preflight").order("created_at",{ascending:false}).limit(1);
  const latestPreflight=preflightRows?.[0];
  const {data:eventRows}=await client.from("crtv_broadcast_events").select("created_at,event_type,severity,message,channel_id").order("created_at",{ascending:false}).limit(12);
@@ -324,9 +330,11 @@ async function loadBroadcastStatus(){
   const yt=detail.youtube_process==="running"?"FFmpeg RTMP process running (YouTube ingest not independently confirmed)":detail.youtube_process||detail.youtube||"Not started";
   const r2=detail.r2_manifest==="reachable"&&detail.r2_segment==="reachable"?"Manifest + media segment reachable":detail.r2_error||"Not verified";
   const stream=s?.stream_ok===true?"OUTPUTS HEALTHY":s?.stream_ok===false?"OUTPUT ISSUE":"OUTPUTS NOT CHECKED";
-  const status=!s?"NOT REGISTERED":!fresh?"STALE / OFFLINE":String(s.status||"offline").toUpperCase();
-  const tone=fresh&&["on_air","fallback"].includes(s?.status)?"status":"muted";
-  return '<article class="channel-editor"><div class="channel-editor-head"><b>CH '+esc(c.channel_number)+' · '+esc(c.name)+'</b><span class="'+tone+'">'+esc(status)+'</span></div><p class="muted">'+(s?.current_title?'Now: '+esc(s.current_title)+' · ':'')+esc(stream)+(age!==null?' · Heartbeat '+age+'s ago':' · No worker heartbeat')+(s?.worker_id?' · Worker '+esc(s.worker_id):'')+(s?.worker_version?' · v'+esc(s.worker_version):'')+'</p><p class="muted">YouTube key: '+esc(keyState)+' · Output: '+esc(yt)+'<br>Website HLS process: '+esc(detail.hls_process||detail.hls||'Not started')+' · R2: '+esc(r2)+(detail.hls_url?'<br><a href="'+esc(detail.hls_url)+'" target="_blank" rel="noopener">Open public HLS manifest ↗</a>':'')+'</p>'+(s?.last_error?'<p class="message error">'+esc(s.last_error)+'</p>':'')+'</article>';
+  const airing=airingByChannel.get(c.id);
+  const scheduledVideoLive=!!airing?.video_id;
+  const status=scheduledVideoLive?"ON AIR · SCHEDULED YOUTUBE VIDEO":!s?"NOT REGISTERED":!fresh?"STALE / OFFLINE":String(s.status||"offline").toUpperCase();
+  const tone=scheduledVideoLive||fresh&&["on_air","fallback"].includes(s?.status)?"status":"muted";
+  return '<article class="channel-editor"><div class="channel-editor-head"><b>CH '+esc(c.channel_number)+' · '+esc(c.name)+'</b><span class="'+tone+'">'+esc(status)+'</span></div><p class="muted">'+(scheduledVideoLive?'Now airing: '+esc(airing.title)+' · YouTube video/Premiere is counted as LIVE during its published schedule window.':s?.current_title?'Now: '+esc(s.current_title)+' · ':'')+esc(stream)+(age!==null?' · Heartbeat '+age+'s ago':' · No worker heartbeat')+(s?.worker_id?' · Worker '+esc(s.worker_id):'')+(s?.worker_version?' · v'+esc(s.worker_version):'')+'</p><p class="muted">YouTube key: '+esc(keyState)+' · Output: '+esc(yt)+'<br>Website HLS process: '+esc(detail.hls_process||detail.hls||'Not started')+' · R2: '+esc(r2)+(detail.hls_url?'<br><a href="'+esc(detail.hls_url)+'" target="_blank" rel="noopener">Open public HLS manifest ↗</a>':'')+'</p>'+(s?.last_error?'<p class="message error">'+esc(s.last_error)+'</p>':'')+'</article>';
  }).join("")||'<p class="muted">No channels configured.</p>';
 }
 function renderAnalytics({programs,events,queue,states,viewerSessions=[],activeSessions=[],viewerSamples=[],days}){
