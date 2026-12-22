@@ -410,7 +410,7 @@
   function startPublicViewerCounts(){
     if(!["home","live","channel"].includes(page)||publicViewerCountTimer)return;
     refreshPublicViewerCounts();
-    publicViewerCountTimer=setInterval(refreshPublicViewerCounts,15000);
+    publicViewerCountTimer=setInterval(refreshPublicViewerCounts,5000);
     document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshPublicViewerCounts();});
     window.addEventListener("focus",refreshPublicViewerCounts);
   }
@@ -469,7 +469,7 @@
   function startViewerHeartbeat(){
     if(page!=="channel"||crtvViewerHeartbeatTimer)return;
     sendViewerHeartbeat();
-    crtvViewerHeartbeatTimer=setInterval(sendViewerHeartbeat,20000);
+    crtvViewerHeartbeatTimer=setInterval(sendViewerHeartbeat,15000);
     document.addEventListener("visibilitychange",()=>{if(!document.hidden)sendViewerHeartbeat();});
     window.addEventListener("pageshow",sendViewerHeartbeat);
   }
