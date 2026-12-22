@@ -33,7 +33,8 @@ end $;
 
 alter table public.crtv_channel_fallbacks enable row level security;
 revoke all on public.crtv_channel_fallbacks from anon;
-grant select,insert,update,delete on public.crtv_channel_fallbacks to authenticated;\ngrant select,insert,update,delete on public.crtv_channel_fallbacks to service_role;
+grant select,insert,update,delete on public.crtv_channel_fallbacks to authenticated;
+grant select,insert,update,delete on public.crtv_channel_fallbacks to service_role;
 
 drop policy if exists "Network admins manage channel fallbacks" on public.crtv_channel_fallbacks;
 create policy "Network admins manage channel fallbacks"
