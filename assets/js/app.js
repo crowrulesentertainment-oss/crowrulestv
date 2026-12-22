@@ -11,14 +11,9 @@
   const card = c => `<a class="channel-card" href="${channelUrl(c.id)}" style="--art:url('${esc(c.art)}')"><div class="channel-card-inner"><div>${c.logo_url?`<img class="channel-logo" src="${esc(c.logo_url)}" alt="" loading="lazy">`:""}<span class="channel-number">CHANNEL ${esc(c.number)}</span><h3>${esc(c.name)}</h3><p>${esc(c.genre)} · ${esc(c.status)}</p></div><span class="channel-arrow">↗</span></div></a>`;
   const player = c => {
     if(c.streamUrl && /^https:\/\//i.test(c.streamUrl)) return `<video id="crtv-stream-player" data-channel="${esc(c.id)}" src="${esc(c.streamUrl)}" controls playsinline preload="metadata"></video>`;
-    let sourceId=c.playlistId||"";
-    if(Array.isArray(c.playlists)&&c.playlists.length){
-      c._randomPlaylist=c.playlists[Math.floor(Math.random()*c.playlists.length)];
-      sourceId=c._randomPlaylist.id;
-    }
-    const randomMode=Array.isArray(c.playlists)&&c.playlists.length>0&&!!sourceId;
-    const src = sourceId ? `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(sourceId)}&autoplay=1&rel=0&modestbranding=1&enablejsapi=1&playsinline=1` : c.videoId ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(c.videoId)}?autoplay=1&rel=0&modestbranding=1` : "";
-    return src ? `<iframe ${randomMode?'id="crtv-random-player" data-random-channel="003"':""} src="${src}" title="${esc(c.name)} on CrowRules TV" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="eager" referrerpolicy="strict-origin-when-cross-origin"></iframe>` : `<div class="player-placeholder"><div class="signal">◉</div><span class="eyebrow">CHANNEL ${esc(c.number)} · ${esc(c.genre)}</span><h2>${esc(c.name)}</h2><p>This channel is ready for its YouTube playlist. The network team can add a playlist ID in Mission Control. Until then, explore the channel guide or choose another channel.</p><a class="btn-secondary" href="admin/index.html">Configure channel source ↗</a></div>`;
+    const sourceId=c.playlists?.[0]?.id||c.playlistId||"";
+    const src = sourceId ? `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(sourceId)}&autoplay=1&rel=0&modestbranding=1&playsinline=1` : c.videoId ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(c.videoId)}?autoplay=1&rel=0&modestbranding=1` : "";
+    return src ? `<iframe src="${src}" title="${esc(c.name)} on CrowRules TV" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="eager" referrerpolicy="strict-origin-when-cross-origin"></iframe>` : `<div class="player-placeholder"><div class="signal">◉</div><span class="eyebrow">CHANNEL ${esc(c.number)} · ${esc(c.genre)}</span><h2>${esc(c.name)}</h2><p>This channel is ready for its YouTube playlist. The network team can add a playlist ID in Mission Control. Until then, explore the channel guide or choose another channel.</p><a class="btn-secondary" href="admin/index.html">Configure channel source ↗</a></div>`;
   };
   const home = () => {
     const hero=channel("tacoma-nights");
@@ -66,7 +61,7 @@
     const id = new URLSearchParams(location.search).get("id");
     const c = data.channels.find(x=>x.id===id);
     if(!c){return `${nav()}<main class="section"><div class="empty">Channel not found. <a class="text-link" href="live.html">Browse all channels ↗</a></div></main>${footer()}`;}
-    return `${nav()}<main class="page-wrap"><section class="player-layout"><div><div class="player-shell"><div class="player-frame">${player(c)}</div><div class="player-meta"><span class="eyebrow">CHANNEL ${esc(c.number)} · ${esc(c.genre)}</span><h1>${esc(c.name)}</h1><p>${esc(c.description)}</p>${c._randomPlaylist?'<div class="random-play-status"><span class="random-live-dot"></span><span><b>RANDOM PLAY ENABLED</b><small>Randomly drawing episodes across all '+c.playlists.length+' channel playlists. The next episode and playlist are selected automatically.</small></span></div>':""}</div></div><div class="player-actions"><button class="btn-secondary" id="favorite-current" type="button">♡ Add to favorites</button><a class="btn-secondary" href="live.html">← All channels</a><a class="btn-secondary" href="guide.html">View channel guide</a><span class="player-shortcut">Tip: use channel surf to jump between network channels.</span>${c.playlistId?`<a class="btn-secondary" href="https://www.youtube.com/playlist?list=${encodeURIComponent(c.playlistId)}" target="_blank" rel="noopener">Open YouTube playlist ↗</a>`:""}</div>${c.playlists?.length?`<section class="section channel-collections"><div class="section-head"><div><h2>Channel Collections</h2><p>Explore every playlist connected to this channel.</p></div></div><div class="catalog-grid">${c.playlists.map((list,i)=>`<article class="catalog-card"><div class="catalog-copy"><span class="eyebrow">CHANNEL 003 · ${i<3?"TALK RADIO":"CROWRULES ORIGINALS"}</span><h3>${esc(list.title)}</h3><p>Watch this complete playlist on YouTube.</p><a class="text-link" href="https://www.youtube.com/playlist?list=${encodeURIComponent(list.id)}" target="_blank" rel="noopener">Watch playlist ↗</a></div></article>`).join("")}</div></section>`:""}</div><aside class="side-panel"><h3>CHANNEL SURF</h3><div id="channel-surf-controls" class="channel-surf-controls"></div>${data.channels.filter(x=>x.id!==c.id).map(x=>`<a class="now-row" href="${channelUrl(x.id)}"><span style="color:${x.accent};font-weight:800">${x.number}</span><span><b>${esc(x.name)}</b><small>${esc(x.genre)}</small></span></a>`).join("")}</aside></section></main>${footer()}`;
+    return `${nav()}<main class="page-wrap"><section class="player-layout"><div><div class="player-shell"><div class="player-frame">${player(c)}</div><div class="player-meta"><span class="eyebrow">CHANNEL ${esc(c.number)} · ${esc(c.genre)}</span><h1>${esc(c.name)}</h1><p>${esc(c.description)}</p></div></div><div class="player-actions"><button class="btn-secondary" id="favorite-current" type="button">♡ Add to favorites</button><a class="btn-secondary" href="live.html">← All channels</a><a class="btn-secondary" href="guide.html">View channel guide</a><span class="player-shortcut">Tip: use channel surf to jump between network channels.</span>${c.playlistId?`<a class="btn-secondary" href="https://www.youtube.com/playlist?list=${encodeURIComponent(c.playlistId)}" target="_blank" rel="noopener">Open YouTube playlist ↗</a>`:""}</div>${c.playlists?.length?`<section class="section channel-collections"><div class="section-head"><div><h2>Channel Collections</h2><p>Explore every playlist connected to this channel.</p></div></div><div class="catalog-grid">${c.playlists.map((list,i)=>`<article class="catalog-card"><div class="catalog-copy"><span class="eyebrow">CHANNEL 003 · ${i<3?"TALK RADIO":"CROWRULES ORIGINALS"}</span><h3>${esc(list.title)}</h3><p>Watch this complete playlist on YouTube.</p><a class="text-link" href="https://www.youtube.com/playlist?list=${encodeURIComponent(list.id)}" target="_blank" rel="noopener">Watch playlist ↗</a></div></article>`).join("")}</div></section>`:""}</div><aside class="side-panel"><h3>CHANNEL SURF</h3><div id="channel-surf-controls" class="channel-surf-controls"></div>${data.channels.filter(x=>x.id!==c.id).map(x=>`<a class="now-row" href="${channelUrl(x.id)}"><span style="color:${x.accent};font-weight:800">${x.number}</span><span><b>${esc(x.name)}</b><small>${esc(x.genre)}</small></span></a>`).join("")}</aside></section></main>${footer()}`;
   };
   const render = () => {
     const app=$("#app");
@@ -140,57 +135,6 @@
     search?.addEventListener("input",paint);genre?.addEventListener("change",paint);
     favFilter?.addEventListener("click",()=>{onlyFavorites=!onlyFavorites;favFilter.classList.toggle("active",onlyFavorites);favFilter.textContent=onlyFavorites?"♥ Favorites only":"♡ Favorites";paint();});
     const id=new URLSearchParams(location.search).get("id"),current=data.channels.find(c=>c.id===id);
-    const randomFrame=$("#crtv-random-player");
-    if(randomFrame){
-      const startRandomPlayback=()=>{
-        if(!window.YT?.Player||randomFrame.dataset.apiStarted==="1")return;
-        randomFrame.dataset.apiStarted="1";
-        const collections=(current?.playlists||[]).filter(item=>item?.id);
-        if(!collections.length)return;
-        let ytPlayer,lastVideoId="",lastCollectionId="";
-        let requestNumber=0;
-        const chooseRandomEpisode=()=>{
-          if(!ytPlayer)return;
-          const request=++requestNumber;
-          let choices=collections;
-          if(collections.length>1&&lastCollectionId)choices=collections.filter(item=>item.id!==lastCollectionId);
-          const selected=choices[Math.floor(Math.random()*choices.length)]||collections[0];
-          lastCollectionId=selected.id;
-          ytPlayer.cuePlaylist({listType:"playlist",list:selected.id,index:0});
-          let attempts=0;
-          const selectFromLoadedPlaylist=()=>{
-            if(request!==requestNumber)return;
-            const videos=ytPlayer.getPlaylist?.()||[];
-            if(!videos.length){
-              attempts++;
-              if(attempts<30)window.setTimeout(selectFromLoadedPlaylist,400);
-              return;
-            }
-            let index=Math.floor(Math.random()*videos.length);
-            if(videos.length>1&&videos[index]===lastVideoId){
-              index=(index+1+Math.floor(Math.random()*(videos.length-1)))%videos.length;
-            }
-            lastVideoId=videos[index]||"";
-            ytPlayer.playVideoAt(index);
-          };
-          selectFromLoadedPlaylist();
-        };
-        ytPlayer=new window.YT.Player(randomFrame,{events:{
-          onReady:()=>chooseRandomEpisode(),
-          onStateChange:event=>{
-            if(event.data===window.YT.PlayerState.ENDED)chooseRandomEpisode();
-          }
-        }});
-      };
-      if(window.YT?.Player)startRandomPlayback();
-      else{
-        const previousReady=window.onYouTubeIframeAPIReady;
-        window.onYouTubeIframeAPIReady=()=>{if(typeof previousReady==="function")previousReady();startRandomPlayback();};
-        if(!document.querySelector('script[data-crtv-youtube-api]')){
-          const api=document.createElement("script");api.src="https://www.youtube.com/iframe_api";api.async=true;api.dataset.crtvYoutubeApi="1";document.head.append(api);
-        }
-      }
-    }
     const media=$("#crtv-stream-player");if(media){if(window.Hls&&window.Hls.isSupported()&&media.src){const hls=new window.Hls({enableWorker:true,lowLatencyMode:true});const liveSource=media.src;media.removeAttribute("src");hls.loadSource(liveSource);hls.attachMedia(media);hls.on(window.Hls.Events.ERROR,(_event,data)=>{if(data?.fatal)console.warn("CrowRules TV HLS playback error",data.type,data.details);});}const key="crtv-progress-"+media.dataset.channel;const saved=Number(localStorage.getItem(key)||0);if(saved>15){const resume=document.createElement("button");resume.className="btn-secondary";resume.textContent="Resume from "+Math.floor(saved/60)+"m "+Math.floor(saved%60)+"s";resume.addEventListener("click",()=>{media.currentTime=saved;media.play().catch(()=>{});resume.remove();});media.parentElement?.after(resume);}media.addEventListener("timeupdate",()=>{if(media.currentTime>5&&!media.ended)localStorage.setItem(key,String(Math.floor(media.currentTime)));});media.addEventListener("ended",()=>localStorage.removeItem(key));}
     if(current){
       writeStore("crtv-recent",[id,...recent.filter(x=>x!==id)].slice(0,6));
