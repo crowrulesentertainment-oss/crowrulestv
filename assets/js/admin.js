@@ -13,7 +13,7 @@ async function loadChannels(){
  const {data:fallbackRows,error:fallbackError}=await client.from("crtv_channel_fallbacks").select("channel_id,source_type,source_url,enabled");
  if(fallbackError)throw fallbackError;
  const fallbackById=new Map((fallbackRows||[]).map(row=>[row.channel_id,row]));
- channels=(data||[]).map(channel=>{const fallback=fallbackById.get(channel.id);return {...channel,fallback_source_type:fallback?.source_type||"",fallback_source_id:fallback?.source_url||"",fallback_enabled:!!fallback?.enabled};});
+ channels=(data||[]).map(channel=>{const fallback=fallbackById.get(channel.id);return {...channel,fallback_source_type:fallback?.source_type||channel.fallback_source_type||"",fallback_source_id:fallback?.source_url||channel.fallback_source_id||"",fallback_enabled:fallback?!!fallback.enabled:!!channel.fallback_enabled};});
  $("#stat-channels").textContent=channels.length;
  $("#stat-playlists").textContent=channels.filter(c=>c.playlist_id).length;
  $("#program-channel").innerHTML=channels.map(c=>`<option value="${esc(c.id)}">${esc(c.channel_number)} · ${esc(c.name)}</option>`).join("");
@@ -22,20 +22,38 @@ async function loadChannels(){
  $("#channels-list").querySelectorAll(".save-channel").forEach(btn=>btn.addEventListener("click",saveChannel));
 }
 async function saveChannel(event){
- const card=event.currentTarget.closest(".channel-editor"),id=card.dataset.id,payload={};
+ const button=event.currentTarget,card=button.closest(".channel-editor"),id=card?.dataset.id;
+ if(!id)return;
+ if(button.disabled)return;
+ const payload={};
  card.querySelectorAll("[data-field]").forEach(el=>payload[el.dataset.field]=el.type==="checkbox"?el.checked:el.value.trim());
- if(payload.fallback_source_id&&!/^https:\/\//i.test(payload.fallback_source_id)){notice("Fallback source must be an HTTPS URL.","error");return;}
  const fallback={source_type:payload.fallback_source_type,source_url:payload.fallback_source_id,enabled:payload.fallback_enabled};
  delete payload.fallback_source_type;delete payload.fallback_source_id;delete payload.fallback_enabled;
+ if(!payload.name){notice("Channel name is required.","error");return;}
+ for(const field of ["artwork_url","logo_url","stream_url"]){if(payload[field]&&!/^https:\/\//i.test(payload[field])){notice(field.replace("_"," ")+" must be an HTTPS URL.","error");return;}}
+ if(fallback.source_url&&!/^https:\/\//i.test(fallback.source_url)){notice("Fallback source must be an HTTPS URL.","error");return;}
  if(fallback.source_url&&!fallback.source_type){notice("Choose a fallback source type.","error");return;}
  if(fallback.enabled&&!fallback.source_url){notice("Add an HTTPS fallback URL before enabling fallback.","error");return;}
- const {error}=await client.from("crtv_channels").update(payload).eq("id",id);
- if(error){notice("Could not save channel: "+error.message,"error");return;}
- let fallbackResult;
- if(fallback.source_url) fallbackResult=await client.from("crtv_channel_fallbacks").upsert({channel_id:id,source_type:fallback.source_type,source_url:fallback.source_url,enabled:fallback.enabled,updated_at:new Date().toISOString()},{onConflict:"channel_id"});
- else fallbackResult=await client.from("crtv_channel_fallbacks").delete().eq("channel_id",id);
- if(fallbackResult?.error){notice("Channel details saved, but fallback settings failed: "+fallbackResult.error.message,"error");return;}
- notice("Channel and private fallback settings saved.","ok");await loadChannels();
+ button.disabled=true;button.textContent="Saving…";
+ try{
+  // Keep the channel row and fallback table synchronized. The channel-row
+  // columns are consumed by the playout worker; the companion table supports
+  // the admin UI and existing deployments.
+  const channelPayload={...payload,fallback_source_type:fallback.source_type||null,fallback_source_id:fallback.source_url||null,fallback_enabled:!!fallback.enabled,updated_at:new Date().toISOString()};
+  const {data:savedChannel,error}=await client.from("crtv_channels").update(channelPayload).eq("id",id).select("id").maybeSingle();
+  if(error)throw new Error("Could not save channel: "+error.message);
+  if(!savedChannel)throw new Error("No channel row was updated. Your admin session may have expired; sign out, sign back in, and try again.");
+  let fallbackResult;
+  if(fallback.source_url){
+   fallbackResult=await client.from("crtv_channel_fallbacks").upsert({channel_id:id,source_type:fallback.source_type,source_url:fallback.source_url,enabled:!!fallback.enabled,updated_at:new Date().toISOString()},{onConflict:"channel_id"});
+  }else{
+   fallbackResult=await client.from("crtv_channel_fallbacks").delete().eq("channel_id",id);
+  }
+  if(fallbackResult?.error)throw new Error("Channel details saved, but fallback settings failed: "+fallbackResult.error.message);
+  await loadChannels();
+  notice("Channel saved and verified in Supabase.","ok");
+ }catch(error){notice(error.message||"Channel save failed. Please retry.","error");}
+ finally{button.disabled=false;button.textContent="Save channel";}
 }
 function formatProgramRuntime(seconds){
  const value=Number(seconds);if(!Number.isFinite(value)||value<=0)return "Runtime not recorded";
