@@ -343,6 +343,26 @@
       el.dataset.state=status;
     });
   }
+  async function refreshHeroBanners(){
+    if(page!=="home")return false;
+    const cfg=window.CR_SUPABASE_CONFIG||{};
+    if(!window.supabase?.createClient||!cfg.url||!cfg.anonKey)return false;
+    const client=missionClient||(missionClient=window.supabase.createClient(cfg.url,cfg.anonKey));
+    const now=new Date().toISOString();
+    const {data:rows,error}=await client.from("crtv_hero_banners").select("*").eq("is_active",true)
+      .or("starts_at.is.null,starts_at.lte."+now)
+      .or("ends_at.is.null,ends_at.gt."+now)
+      .order("display_order").order("created_at");
+    if(error)throw error;
+    const channelById=new Map((data.channels||[]).map(item=>[item.id,item]));
+    const next=(rows||[]).filter(b=>!b.channel_id||channelById.has(b.channel_id)).map(b=>{
+      const linked=b.channel_id?channelById.get(b.channel_id):null;
+      return linked?{...b,title:b.title||linked.name,description:b.description||linked.description,image_url:b.image_url||linked.art,eyebrow:b.eyebrow||("CHANNEL "+linked.number+" · "+(linked.genre||"CROWRULES TV"))}:b;
+    });
+    const changed=JSON.stringify(data.heroBanners||[])!==JSON.stringify(next);
+    data.heroBanners=next;
+    return changed;
+  }
   function scheduleMissionRefresh(){
     if(missionRefreshTimer)clearTimeout(missionRefreshTimer);
     missionRefreshTimer=setTimeout(async()=>{
@@ -354,6 +374,7 @@
         const previousLiveInput=previousChannel?.isLiveInput===true;
         const previousHomeHeroSignature=page==="home"?JSON.stringify({banners:data.heroBanners||[],channels:data.channels||[]}):"";
         await hydrateFromSupabase();
+        if(page==="home"){try{await refreshHeroBanners();}catch(heroError){console.warn("Homepage hero refresh failed:",heroError);}}
         // Preserve the active player during ordinary telemetry refreshes. Rebuild
         // only when a live contribution starts or ends, so the channel switches
         // back to its normal scheduled/playlist source without resetting playback.
@@ -434,5 +455,7 @@
     });
     document.addEventListener("change",event=>{if(event.target?.id==="epg-day-picker"){epgSelectedDate=event.target.value||localDateKey(new Date());render();}});
   }
-  hydrateFromSupabase().finally(()=>{render();startMissionRealtime();});
+  hydrateFromSupabase().then(async()=>{if(page==="home"){try{await refreshHeroBanners();}catch(heroError){console.warn("Initial homepage hero refresh failed:",heroError);}}}).finally(()=>{render();startMissionRealtime();});
+  window.addEventListener("focus",()=>{if(page==="home")scheduleMissionRefresh();});
+  document.addEventListener("visibilitychange",()=>{if(page==="home"&&!document.hidden)scheduleMissionRefresh();});
 })();
