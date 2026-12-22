@@ -126,7 +126,7 @@ async function syncChannel(channel) {
   if (!item) {
     if (channel.fallback_enabled && channel.fallback_source_type && channel.fallback_source_id) {
       const fallback={id:null,title:`${channel.name} · Network Fallback`,source_type:channel.fallback_source_type,source_id:channel.fallback_source_id};
-      if (!existing?.isFallback) await launch(channel,fallback,true);
+      if (!existing?.isFallback || existing.hls?.exitCode!==null || existing.rtmp?.exitCode!==null) await launch(channel,fallback,true);
       return;
     }
     if (existing) await clearChannel(channelId);
