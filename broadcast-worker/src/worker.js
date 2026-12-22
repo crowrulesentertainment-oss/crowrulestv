@@ -152,6 +152,20 @@ async function syncChannel(channel) {
   if (error) throw error;
   const item=items?.[0] || null;
   const existing=states.get(channelId);
+  if (existing?.isFallback && existing.failedItemId===item?.id &&
+      existing.hls?.exitCode===null && existing.rtmp?.exitCode===null) return;
+  if (existing && !existing.isFallback &&
+      (existing.hls?.exitCode!==null || existing.rtmp?.exitCode!==null) &&
+      channel.fallback_enabled && channel.fallback_source_type && channel.fallback_source_id) {
+    const failedItemId=existing.itemId;
+    const fallback={id:null,title:channel.name+" · Emergency Fallback",source_type:channel.fallback_source_type,source_id:channel.fallback_source_id};
+    await launch(channel,fallback,true);
+    const recovered=states.get(channelId);
+    if(recovered) recovered.failedItemId=failedItemId;
+    await record(channelId,{status:"fallback",last_error:"A broadcast output process exited; emergency fallback started."},
+      {type:"fallback_recovery",severity:"warning",message:"Broadcast output process exited; emergency fallback started.",details:{failed_item_id:failedItemId}});
+    return;
+  }
   if (!item) {
     if (channel.fallback_enabled && channel.fallback_source_type && channel.fallback_source_id) {
       const fallback={id:null,title:`${channel.name} · Network Fallback`,source_type:channel.fallback_source_type,source_id:channel.fallback_source_id};
@@ -170,6 +184,8 @@ async function syncChannel(channel) {
       const fallback={id:null,title:channel.name+" · Emergency Fallback",source_type:channel.fallback_source_type,source_id:channel.fallback_source_id};
       log("error","scheduled playout failed; attempting fallback",{channelId,error:scheduledError.message});
       await launch(channel,fallback,true);
+      const recovered=states.get(channelId);
+      if(recovered) recovered.failedItemId=item.id;
       await record(channelId,{status:"fallback",last_error:scheduledError.message,stream_detail:JSON.stringify({youtube:"starting",hls:"starting",fallback:true,recovery_reason:scheduledError.message})},
         {type:"fallback_recovery",severity:"warning",message:"Scheduled item failed; emergency fallback started.",details:{scheduled_item_id:item.id,error:scheduledError.message}});
       return;
