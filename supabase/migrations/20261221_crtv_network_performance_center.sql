@@ -112,3 +112,28 @@ from public.crtv_broadcast_state s
 where not exists (
   select 1 from public.crtv_broadcast_health_samples h where h.channel_id=s.channel_id
 );
+
+create or replace view public.crtv_broadcast_health_daily
+with (security_invoker = true)
+as
+select
+  channel_id,
+  sampled_at::date as sample_day,
+  count(*)::integer as sample_count,
+  count(*) filter (
+    where stream_ok is true
+      and heartbeat_at is not null
+      and sampled_at - heartbeat_at <= interval '90 seconds'
+      and status in ('on_air','fallback')
+  )::integer as healthy_count,
+  count(*) filter (
+    where not (
+      stream_ok is true
+      and heartbeat_at is not null
+      and sampled_at - heartbeat_at <= interval '90 seconds'
+      and status in ('on_air','fallback')
+    )
+  )::integer as unhealthy_count
+from public.crtv_broadcast_health_samples
+group by channel_id, sampled_at::date;
+grant select on public.crtv_broadcast_health_daily to authenticated;
