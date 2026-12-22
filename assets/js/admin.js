@@ -369,13 +369,13 @@ async function fetchYouTubePlaylistIds(playlistId){
  host.style.cssText="position:fixed;left:-10000px;top:0;width:1px;height:1px;overflow:hidden";
  document.body.append(host);
  return new Promise((resolve,reject)=>{
-  let player,finished=false,tries=0;
+  let player,finished=false,tries=0,ready=false,poll;
   const finish=(err,value)=>{if(finished)return;finished=true;clearInterval(poll);try{player?.destroy();}catch{}host.remove();err?reject(err):resolve(value);};
   player=new YT.Player(host,{width:1,height:1,playerVars:{listType:"playlist",list:playlistId,playsinline:1},events:{
-   onReady:()=>{poll=setInterval(()=>{const ids=player?.getPlaylist?.()||[];if(ids.length)finish(null,ids);else if(++tries>=30)finish(new Error("Playlist could not be read. It may be private, empty, or unavailable."));},400);},
+   onReady:()=>{ready=true;},
    onError:e=>finish(new Error("YouTube playlist player error "+e.data+"."))
   }});
-  let poll=setInterval(()=>{if(++tries>=35)finish(new Error("Timed out while reading playlist videos."));},500);
+  poll=setInterval(()=>{if(ready){const ids=player?.getPlaylist?.()||[];if(ids.length){finish(null,ids);return;}}if(++tries>=35)finish(new Error("Playlist could not be read. It may be private, empty, or unavailable."));},400);
  });
 }
 async function fetchPlaylistVideoRuntime(videoId){
