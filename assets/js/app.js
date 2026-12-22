@@ -420,12 +420,22 @@
         crtvViewerSession={sessionId:crypto.randomUUID(),channelId,startedAt:now.toISOString()};
         try{sessionStorage.setItem(key,JSON.stringify(crtvViewerSession));}catch{}
       }
-      const {error}=await missionClient.from("crtv_viewer_sessions").upsert({
+      if(!crtvViewerSession.registered){
+        const {error:sessionError}=await missionClient.from("crtv_viewer_sessions").insert({
+          session_id:crtvViewerSession.sessionId,
+          channel_id:channelId,
+          started_at:crtvViewerSession.startedAt,
+          last_seen_at:now.toISOString()
+        });
+        if(!sessionError){crtvViewerSession.registered=true;try{sessionStorage.setItem(key,JSON.stringify(crtvViewerSession));}catch{}}
+        else if(sessionError.code!=="23505")console.warn("CrowRules TV viewer session was not registered:",sessionError.message);
+        else{crtvViewerSession.registered=true;try{sessionStorage.setItem(key,JSON.stringify(crtvViewerSession));}catch{}}
+      }
+      const {error}=await missionClient.from("crtv_viewer_heartbeats").insert({
         session_id:crtvViewerSession.sessionId,
         channel_id:channelId,
-        started_at:crtvViewerSession.startedAt,
-        last_seen_at:now.toISOString()
-      },{onConflict:"session_id"});
+        seen_at:now.toISOString()
+      });
       if(error)console.warn("CrowRules TV viewer heartbeat was not recorded:",error.message);
     }catch(error){console.warn("CrowRules TV viewer heartbeat failed:",error);}
     finally{crtvViewerHeartbeatBusy=false;}
