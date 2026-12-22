@@ -39,17 +39,33 @@ async function loadPlayout(){
  list.querySelectorAll(".delete-playout").forEach(b=>b.addEventListener("click",async()=>{const card=b.closest("[data-playout-id]");if(!confirm("Delete this playout queue item?"))return;const {error}=await client.from("crtv_playout_schedule").delete().eq("id",card.dataset.playoutId);if(error){notice(error.message,"error");return;}notice("Playout item deleted.","ok");await loadPlayout();}));
 }
 
+
+async function loadBroadcastStatus(){
+ const target=$("#broadcast-status");if(!target)return;
+ const {data,error}=await client.from("crtv_broadcast_state").select("channel_id,status,current_title,worker_id,worker_version,heartbeat_at,stream_checked_at,stream_ok,stream_detail,last_error").order("channel_id");
+ if(error){target.innerHTML='<p class="message error">Broadcast telemetry tables are not ready. Apply the CrowRules TV 3.0 migration. '+esc(error.message)+'</p>';return;}
+ const rows=(data||[]),byId=new Map(rows.map(x=>[x.channel_id,x]));
+ target.innerHTML=channels.map(c=>{
+  const s=byId.get(c.id),age=s?.heartbeat_at?Math.max(0,Math.floor((Date.now()-new Date(s.heartbeat_at).getTime())/1000)):null;
+  const fresh=age!==null&&age<90,stream=s?.stream_ok===true?"STREAM CHECK OK":s?.stream_ok===false?"STREAM CHECK FAILED":"STREAM NOT CHECKED";
+  const status=!s?"NOT REGISTERED":!fresh?"STALE / OFFLINE":String(s.status||"offline").toUpperCase();
+  const tone=fresh&&["on_air","fallback"].includes(s?.status)?"status": "muted";
+  return '<article class="channel-editor"><div class="channel-editor-head"><b>CH '+esc(c.channel_number)+' · '+esc(c.name)+'</b><span class="'+tone+'">'+esc(status)+'</span></div><p class="muted">'+(s?.current_title?'Now: '+esc(s.current_title)+' · ':'')+esc(stream)+(age!==null?' · Heartbeat '+age+'s ago':' · No worker heartbeat')+(s?.worker_id?' · Worker '+esc(s.worker_id):'')+(s?.worker_version?' · v'+esc(s.worker_version):'')+'</p>'+(s?.last_error?'<p class="message error">'+esc(s.last_error)+'</p>':'')+(s?.stream_detail?'<p class="muted">'+esc(s.stream_detail)+'</p>':'')+'</article>';
+ }).join("")||'<p class="muted">No channels configured.</p>';
+}
+
 async function enter(user){
  if(!allowed(user)){await client.auth.signOut();showDashboard(false);notice("Access denied. This account is not assigned a network_admin or network_owner app_metadata role.","error");return;}
  showDashboard(true);notice("Authenticated as "+user.email+".","ok");
- try{await loadChannels();await loadPrograms();await loadPlayout();}catch(e){notice("Database setup required: "+e.message+". Apply supabase/schema.sql and check Data API access.","error");}
+ try{await loadChannels();await loadPrograms();await loadPlayout();await loadBroadcastStatus();}catch(e){notice("Database setup required: "+e.message+". Apply supabase/schema.sql and check Data API access.","error");}
 }
 async function init(){
  if(!window.supabase?.createClient||!cfg.url||!cfg.anonKey){$("#config-note").textContent="Supabase is not configured yet. Add the project URL and publishable/anon key in assets/js/supabase-config.js. Public viewing still works without it.";$("#login-btn").disabled=true;return;}
  client=window.supabase.createClient(cfg.url,cfg.anonKey);
  $("#config-note").textContent="Project configured. Authorized administrator sign-in is enabled.";
  $("#login-btn").addEventListener("click",async()=>{const email=$("#email").value.trim(),password=$("#password").value;const {data,error}=await client.auth.signInWithPassword({email,password});if(error){notice(error.message,"error");return;}await enter(data.user);});
- $("#reload-btn").addEventListener("click",async()=>{try{await loadChannels();await loadPrograms();await loadPlayout();notice("Network data refreshed.","ok");}catch(e){notice(e.message,"error");}});
+ $("#refresh-broadcast")?.addEventListener("click",loadBroadcastStatus);
+ $("#reload-btn").addEventListener("click",async()=>{try{await loadChannels();await loadPrograms();await loadPlayout();await loadBroadcastStatus();notice("Network data refreshed.","ok");}catch(e){notice(e.message,"error");}});
  $("#logout-btn").addEventListener("click",async()=>{await client.auth.signOut();showDashboard(false);notice("Signed out.","ok");});
 
  $("#playout-form")?.addEventListener("submit",async e=>{e.preventDefault();const start=new Date($("#playout-start").value),end=new Date($("#playout-end").value);if(!(end>start)){notice("Playout end time must be after start time.","error");return;}const type=$("#playout-type").value,source=$("#playout-source").value.trim();if(type==="direct_media"&&!/^https:\/\//i.test(source)){notice("Direct media sources must use HTTPS.","error");return;}const channelId=$("#playout-channel").value;const {data:conflicts,error:conflictError}=await client.from("crtv_playout_schedule").select("id,title").eq("channel_id",channelId).eq("enabled",true).lt("starts_at",end.toISOString()).gt("ends_at",start.toISOString()).limit(5);if(conflictError){notice("Could not validate playout conflicts: "+conflictError.message,"error");return;}if(conflicts?.length){notice("Scheduling conflict: this channel already has an enabled item overlapping this time. Disable or reschedule the conflicting item first.","error");return;}const payload={channel_id:channelId,title:$("#playout-title").value.trim(),source_type:type,source_id:source,starts_at:start.toISOString(),ends_at:end.toISOString(),priority:Number($("#playout-priority").value)||100,repeat_rule:$("#playout-repeat").value.trim()||null,enabled:true};const {error}=await client.from("crtv_playout_schedule").insert(payload);if(error){notice("Could not add playout item: "+error.message,"error");return;}e.currentTarget.reset();notice("Playout item added to queue. A separate playout worker is still required to broadcast it.","ok");await loadPlayout();});
