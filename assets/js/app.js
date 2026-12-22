@@ -57,7 +57,7 @@
       return `<div class="guide-row"><div class="guide-cell guide-channel"><b>${esc(c.number)}</b><a href="${channelUrl(c.id)}"><span>${esc(c.name)}</span><small>View channel ↗</small></a></div>${cells}</div>`;
     }).join("");
     const timeLabels=hasSchedule?["SCHEDULE 1","SCHEDULE 2","SCHEDULE 3","SCHEDULE 4"]:["FEATURED 1","FEATURED 2","FEATURED 3","FEATURED 4"];
-    return `${nav()}<main class="page-wrap"><section class="section"><div class="section-head"><div><h2>Channel Guide</h2><p>${hasSchedule?"Published programming from Network Mission Control, shown in your local time zone. Select any channel or program to open its watch page.":"Your channel-by-channel programming directory. Each listing connects directly to its channel and available playlist. Published broadcast times will appear here when added in Mission Control."}</p></div><a class="btn-secondary" href="live.html">Browse all channels ↗</a></div></section><div class="guide-wrap"><div class="guide"><div class="guide-row guide-head"><div class="guide-cell">CHANNEL</div>${timeLabels.map(t=>`<div class="guide-cell">${t}</div>`).join("")}</div>${rows}</div></div><div class="notice">${hasSchedule?"Schedule times are supplied by published Network Mission Control entries.":"Playlist collections are linked for discovery; they are not represented as scheduled broadcast times."} A continuous 24/7 channel still requires an active playout and streaming source.</div></main>${footer()}`;
+    return `${nav()}<main class="page-wrap"><section class="section"><div class="section-head"><div><h2>Channel Guide</h2><p>${hasSchedule?"Published programming from Network Mission Control, shown in your local time zone. Select any channel or program to open its watch page.":"Your channel-by-channel programming directory. Each listing connects directly to its channel and available playlist. Published broadcast times will appear here when added in Mission Control."}</p></div><a class="btn-secondary" href="live.html">Browse all channels ↗</a></div></section><div class="guide-wrap"><div class="guide"><div class="guide-row guide-head"><div class="guide-cell">CHANNEL</div>${timeLabels.map(t=>`<div class="guide-cell">${t}</div>`).join("")}</div>${rows}</div></div><section class="section guide-video-library-section"><div class="section-head"><div><h2>Episode Library</h2><p>Actual video titles from the connected YouTube playlists, with thumbnails and direct episode links.</p></div></div><div id="guide-video-library"><div class="guide-video-loading">Connecting to YouTube playlists…</div></div></section><div class="notice">${hasSchedule?"Schedule times are supplied by published Network Mission Control entries.":"Playlist collections are linked for discovery; they are not represented as scheduled broadcast times."} A continuous 24/7 channel still requires an active playout and streaming source.</div></main>${footer()}`;
   };
   const ondemand = () => `${nav()}<main class="page-wrap"><section class="section"><div class="section-head"><div><h2>On Demand</h2><p>Browse the network's channel destinations and featured series.</p></div></div><div class="catalog-grid">${data.programs.map(p=>{const c=channel(p.channelId);return `<article class="catalog-card"><a href="${channelUrl(c.id)}"><img src="${esc(p.image)}" alt="${esc(p.title)}" loading="lazy"><div class="catalog-copy"><span class="eyebrow">${esc(c.number)} · ${esc(c.name)}</span><h3>${esc(p.title)}</h3><p>${esc(p.description)}</p><span class="text-link">Watch on CrowRules TV ↗</span></div></a>${p.playlistId?`<div class="catalog-copy"><a class="text-link" href="https://www.youtube.com/playlist?list=${encodeURIComponent(p.playlistId)}" target="_blank" rel="noopener">Open full YouTube playlist ↗</a></div>`:""}</article>`;}).join("")}</div></section></main>${footer()}`;
   const channelPage = () => {
@@ -75,7 +75,52 @@
   };
   const readStore=(key,fallback=[])=>{try{return JSON.parse(localStorage.getItem(key)||"null")||fallback;}catch{return fallback;}};
   const writeStore=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));}catch{}};
+  async function loadGuideVideos(){
+    const host=$("#guide-video-library");if(!host)return;
+    const playlists=[];
+    data.channels.forEach(c=>{
+      if(c.playlistId)playlists.push({channel:c,title:c.name,playlistId:c.playlistId});
+      (c.playlists||[]).forEach(p=>playlists.push({channel:c,title:p.title,playlistId:p.id}));
+    });
+    const unique=[...new Map(playlists.map(p=>[p.playlistId,p])).values()];
+    host.innerHTML=unique.map((p,i)=>`<section class="guide-video-group" data-guide-playlist="${esc(p.playlistId)}"><div class="guide-video-heading"><div><span class="eyebrow">CHANNEL ${esc(p.channel.number)} · ${esc(p.title)}</span><h3>${esc(p.title)}</h3></div><a class="text-link" href="https://www.youtube.com/playlist?list=${encodeURIComponent(p.playlistId)}" target="_blank" rel="noopener">Full playlist ↗</a></div><div class="guide-video-grid"><div class="guide-video-loading">Loading actual YouTube episode titles…</div></div></section>`).join("");
+    const loadApi=()=>new Promise(resolve=>{
+      if(window.YT?.Player){resolve();return;}
+      const prior=window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady=()=>{if(typeof prior==="function")prior();resolve();};
+      if(!document.querySelector('script[data-crtv-youtube-api]')){
+        const script=document.createElement("script");script.src="https://www.youtube.com/iframe_api";script.async=true;script.dataset.crtvYoutubeApi="1";document.head.append(script);
+      }
+    });
+    await loadApi();
+    for(const item of unique){
+      const section=host.querySelector('[data-guide-playlist="'+item.playlistId+'"]');
+      const grid=section?.querySelector(".guide-video-grid");if(!grid)continue;
+      const mount=document.createElement("div");mount.className="guide-video-api";
+      mount.style.cssText="position:absolute;width:1px;height:1px;left:-10000px;top:0;overflow:hidden";
+      document.body.append(mount);
+      try{
+        const ids=await new Promise((resolve,reject)=>{
+          let player,tries=0,done=false;
+          const finish=(value,error)=>{if(done)return;done=true;try{player?.destroy();}catch{}mount.remove();error?reject(error):resolve(value);};
+          player=new YT.Player(mount,{width:1,height:1,videoId:"",playerVars:{listType:"playlist",list:item.playlistId,playsinline:1},events:{onReady:()=>{const poll=()=>{const list=player.getPlaylist?.()||[];if(list.length){finish(list);return;}if(++tries>24){finish([]);return;}setTimeout(poll,500);};poll();},onError:()=>finish([])}});
+          setTimeout(()=>finish([]),15000);
+        });
+        if(!ids.length)throw new Error("Playlist videos are unavailable.");
+        const cards=await Promise.all(ids.map(async(id,index)=>{
+          let title="";
+          try{const response=await fetch("https://www.youtube.com/oembed?url="+encodeURIComponent("https://www.youtube.com/watch?v="+id)+"&format=json");if(response.ok){const meta=await response.json();title=meta.title||"";}}catch{}
+          return {id,title:title||"Open episode on YouTube",index};
+        }));
+        grid.innerHTML=cards.map(video=>`<a class="guide-video-card" href="https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}&list=${encodeURIComponent(item.playlistId)}" target="_blank" rel="noopener"><img src="https://i.ytimg.com/vi/${encodeURIComponent(video.id)}/mqdefault.jpg" alt="" loading="lazy"><span class="guide-video-number">EPISODE ${video.index+1}</span><strong>${esc(video.title)}</strong><small>Watch episode ↗</small></a>`).join("");
+      }catch(error){
+        mount.remove();
+        grid.innerHTML=`<div class="guide-video-loading">Episode titles could not be loaded automatically. <a href="https://www.youtube.com/playlist?list=${encodeURIComponent(item.playlistId)}" target="_blank" rel="noopener">Open the playlist on YouTube ↗</a></div>`;
+      }
+    }
+  }
   function enhance(){
+    if(page==="guide")loadGuideVideos();
     const favorites=readStore("crtv-favorites",[]);
     const recent=readStore("crtv-recent",[]);
     const liveGrid=$("#live-channel-grid");
