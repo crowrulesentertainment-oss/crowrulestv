@@ -32,7 +32,7 @@ begin
 end $$;
 
 alter table public.crtv_channel_fallbacks enable row level security;
-revoke all on public.crtv_channel_fallbacks from anon;
+revoke all on public.crtv_channel_fallbacks from public, anon;
 grant select,insert,update,delete on public.crtv_channel_fallbacks to authenticated;
 grant select,insert,update,delete on public.crtv_channel_fallbacks to service_role;
 
@@ -48,14 +48,14 @@ alter table public.crtv_channels
   drop column if exists fallback_enabled;
 
 -- Anonymous viewers only receive the fields needed to render the public channel directory.
-revoke select on public.crtv_channels from anon;
+revoke select on public.crtv_channels from public, anon;
 grant select (
   id,channel_number,name,genre,description,playlist_id,video_id,artwork_url,
   is_active,sort_order,created_at,updated_at,logo_url,stream_url,is_featured
 ) on public.crtv_channels to anon;
 
 -- Playout source URLs are private operational configuration, not public EPG data.
-revoke select on public.crtv_playout_schedule from anon;
+revoke select on public.crtv_playout_schedule from public, anon;
 drop policy if exists "Public can view enabled playout schedule" on public.crtv_playout_schedule;
 drop policy if exists "Network admins view playout schedule" on public.crtv_playout_schedule;
 create policy "Network admins view playout schedule"
