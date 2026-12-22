@@ -30,32 +30,24 @@
   };
   const live = () => `${nav()}<main class="page-wrap"><section class="rail-section live-directory"><div class="rail-heading"><div><h2>All Channels</h2><p>Six free channels. One universe of programming.</p></div><span class="pluto-kicker">CROWRULES TV</span></div><div class="live-tools"><input id="channel-search" type="search" placeholder="Search channels, shows or genres…" aria-label="Search channels"><select id="genre-filter" aria-label="Filter channels by genre"><option value="all">All genres</option>${[...new Set(data.channels.map(c=>c.genre))].map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join("")}</select><button class="filter-chip active" id="favorites-filter" type="button">♡ Favorites</button></div><div class="channel-grid" id="live-channel-grid">${data.channels.map(card).join("")}</div><p class="live-count" id="live-count">Showing ${data.channels.length} channels</p></section></main>${footer()}`;
   const guide = () => {
-    const now=new Date();
-    const published=Array.isArray(data.schedule)?data.schedule.slice().sort((a,b)=>new Date(a.starts_at)-new Date(b.starts_at)):[];
-    const hasSchedule=published.length>0;
-    const fmt=(value,options={hour:"numeric",minute:"2-digit"})=>{const d=new Date(value);return Number.isNaN(d.getTime())?"Time TBA":d.toLocaleString([],options);};
-    const rows=data.channels.map(c=>{
-      const scheduled=published.filter(p=>p.channel_id===c.id).slice(0,4);
-      const collections=(data.programs||[]).filter(p=>p.channelId===c.id);
-      const cells=Array.from({length:4},(_,i)=>{
-        const p=scheduled[i];
-        if(p){
-          const live=new Date(p.starts_at)<=now&&new Date(p.ends_at)>now;
-          const time=fmt(p.starts_at)+" – "+fmt(p.ends_at);
-          const runtime=Number(p.duration_seconds)>0?(()=>{const n=Number(p.duration_seconds),h=Math.floor(n/3600),m=Math.floor((n%3600)/60),s=n%60;return h?h+"h "+m+"m":m+"m "+String(s).padStart(2,"0")+"s";})():"Runtime pending";
-          const episode=p.video_id?`<a class="guide-playlist-link" href="https://www.youtube.com/watch?v=${encodeURIComponent(p.video_id)}" target="_blank" rel="noopener">Watch episode ↗</a>`:"";
-          return `<div class="guide-cell guide-program ${live?"current":""}"><a class="guide-program-link" href="${channelUrl(c.id)}"><span class="guide-time">${live?"● ON NOW":time}</span><strong>${esc(p.title)}</strong><small>${live?"Currently scheduled": "Scheduled programming"} · ${esc(runtime)}</small></a>${episode}</div>`;
-        }
-        const collection=collections[i]||collections[0];
-        if(collection){
-          return `<div class="guide-cell guide-program"><a class="guide-program-link" href="${channelUrl(c.id)}"><span class="guide-time">${esc(collection.type||"CHANNEL FEATURE")}</span><strong>${esc(collection.title)}</strong><small>Channel collection · Open channel ↗</small></a>${collection.playlistId?`<a class="guide-playlist-link" href="https://www.youtube.com/playlist?list=${encodeURIComponent(collection.playlistId)}" target="_blank" rel="noopener">Play playlist ↗</a>`:""}</div>`;
-        }
-        return '<div class="guide-cell guide-program"><span class="guide-time">PROGRAMMING</span><strong>Coming soon</strong><small>Channel lineup is being prepared.</small></div>';
-      }).join("");
-      return `<div class="guide-row"><div class="guide-cell guide-channel"><b>${esc(c.number)}</b><a href="${channelUrl(c.id)}"><span>${esc(c.name)}</span><small>View channel ↗</small></a></div>${cells}</div>`;
+    const now=Date.now();
+    const published=(Array.isArray(data.schedule)?data.schedule:[]).filter(p=>p.is_published!==false&&new Date(p.ends_at).getTime()>now).sort((a,b)=>new Date(a.starts_at)-new Date(b.starts_at));
+    const fmt=value=>{const d=new Date(value);return Number.isNaN(d.getTime())?"Time TBA":d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});};
+    const countdown=(target,label)=>'<span class="epg-countdown" data-countdown="'+new Date(target).getTime()+'" data-countdown-label="'+esc(label)+'">'+label+' '+formatCountdown(target)+'</span>';
+    const formatCountdown=target=>{const ms=Math.max(0,new Date(target).getTime()-Date.now()),total=Math.floor(ms/1000),h=Math.floor(total/3600),m=Math.floor(total%3600/60),s=total%60;return h?String(h).padStart(2,"0")+":"+String(m).padStart(2,"0")+":"+String(s).padStart(2,"0"):String(m).padStart(2,"0")+":"+String(s).padStart(2,"0");};
+    const channelRows=data.channels.map(c=>{
+      const entries=published.filter(p=>p.channel_id===c.id);
+      const current=entries.find(p=>new Date(p.starts_at).getTime()<=now&&new Date(p.ends_at).getTime()>now);
+      const next=entries.filter(p=>new Date(p.starts_at).getTime()>now).slice(0,5);
+      const main=current||next[0];
+      const status=current?"ON NOW":next.length?"UP NEXT":"NO SCHEDULE";
+      const currentBlock=current?'<article class="epg-program epg-current"><div class="epg-program-top"><span class="epg-state"><i></i> ON NOW</span><span>'+fmt(current.starts_at)+' – '+fmt(current.ends_at)+'</span></div><h3>'+esc(current.title)+'</h3><p>'+(current.description?esc(current.description):"Scheduled on "+esc(c.name))+'</p>'+countdown(current.ends_at,"ENDS IN")+(current.video_id?'<a class="text-link" href="https://www.youtube.com/watch?v='+encodeURIComponent(current.video_id)+'" target="_blank" rel="noopener">Watch episode ↗</a>':"")+'</article>':'<article class="epg-program epg-empty"><div class="epg-state">NO PROGRAM ON AIR</div><h3>No current listing</h3><p>Only published schedule entries appear as scheduled programming.</p></article>';
+      const nextBlock=next.length?'<div class="epg-upnext"><div class="epg-upnext-heading">UP NEXT <span>'+next.length+' UPCOMING</span></div>'+next.map((p,i)=>'<article class="epg-next-item"><div class="epg-next-time">'+fmt(p.starts_at)+'</div><div class="epg-next-copy"><b>'+esc(p.title)+'</b><small>'+fmt(p.starts_at)+' – '+fmt(p.ends_at)+'</small></div><div class="epg-next-count">'+(i===0?countdown(p.starts_at,"STARTS IN"):"")+'</div>'+(p.video_id?'<a class="text-link" href="https://www.youtube.com/watch?v='+encodeURIComponent(p.video_id)+'" target="_blank" rel="noopener">Episode ↗</a>':"")+'</article>').join("")+'</div>':'<div class="epg-upnext epg-no-upnext">No upcoming programs published for this channel.</div>';
+      return '<section class="epg-channel" id="epg-'+esc(c.id)+'"><a class="epg-channel-brand" href="'+channelUrl(c.id)+'" style="--art:url(\''+esc(c.art)+'\')"><span>CHANNEL '+esc(c.number)+'</span><b>'+esc(c.name)+'</b><small>'+esc(c.genre)+'</small><em>WATCH CHANNEL ↗</em></a><div class="epg-channel-schedule"><div class="epg-channel-heading"><div><span class="eyebrow">'+status+'</span><h2>'+esc(c.name)+'</h2></div><span class="epg-local-time">'+(current?"CURRENT PROGRAM":next.length?"NEXT PROGRAM":"GUIDE STATUS")+'</span></div><div class="epg-current-grid">'+currentBlock+nextBlock+'</div></div></section>';
     }).join("");
-    const timeLabels=hasSchedule?["SCHEDULE 1","SCHEDULE 2","SCHEDULE 3","SCHEDULE 4"]:["FEATURED 1","FEATURED 2","FEATURED 3","FEATURED 4"];
-    return `${nav()}<main class="page-wrap"><section class="section"><div class="section-head"><div><h2>Channel Guide</h2><p>${hasSchedule?"Published programming from Network Mission Control, shown in your local time zone. Select any channel or program to open its watch page.":"Your channel-by-channel programming directory. Each listing connects directly to its channel and available playlist. Published broadcast times will appear here when added in Mission Control."}</p></div><a class="btn-secondary" href="live.html">Browse all channels ↗</a></div></section><div class="guide-wrap"><div class="guide"><div class="guide-row guide-head"><div class="guide-cell">CHANNEL</div>${timeLabels.map(t=>`<div class="guide-cell">${t}</div>`).join("")}</div>${rows}</div></div><section class="section guide-video-library-section"><div class="section-head"><div><h2>Episode Library</h2><p>Actual video titles from the connected YouTube playlists, with thumbnails and direct episode links.</p></div></div><div id="guide-video-library"><div class="guide-video-loading">Connecting to YouTube playlists…</div></div></section><div class="notice">${hasSchedule?"Schedule times are supplied by published Network Mission Control entries.":"Playlist collections are linked for discovery; they are not represented as scheduled broadcast times."} A continuous 24/7 channel still requires an active playout and streaming source.</div></main>${footer()}`;
+    const scheduledCount=published.length;
+    const nowLabel=new Date().toLocaleString([],{weekday:"long",month:"long",day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit"});
+    return `${nav()}<main class="page-wrap epg-page"><section class="epg-hero"><div><span class="eyebrow">CROWRULES TV · NETWORK PROGRAMMING</span><h1>LIVE TV GUIDE</h1><p>Your live electronic program guide, synchronized with published Mission Control schedules.</p></div><div class="epg-clock"><span>LOCAL NETWORK TIME</span><b id="epg-clock">${esc(nowLabel)}</b><small><i class="live-dot"></i> CLOCK UPDATES AUTOMATICALLY</small></div></section><section class="epg-summary"><div><b>${data.channels.length}</b><span>ACTIVE CHANNELS</span></div><div><b>${scheduledCount}</b><span>PUBLISHED SCHEDULE ITEMS</span></div><div><b>${data.channels.filter(c=>published.some(p=>p.channel_id===c.id&&new Date(p.starts_at)<=now&&new Date(p.ends_at)>now)).length}</b><span>PROGRAMS ON NOW</span></div><div><b id="epg-next-count">${published.filter(p=>new Date(p.starts_at)>now).length}</b><span>UPCOMING LISTINGS</span></div><a href="admin/index.html" class="btn-secondary">MISSION CONTROL ↗</a></section><div class="epg-live-sync"><span class="channel-realtime-indicator" id="realtime-connection">CONNECTING TO LIVE UPDATES</span><span>Schedule changes publish here automatically. Countdown clocks refresh every second.</span></div><section class="epg-channel-list">${channelRows||'<div class="empty">No active channels are currently published.</div>'}</section><div class="notice">Program times use your device’s local time zone. The guide displays published schedules; a scheduled listing does not independently confirm that a live stream is transmitting.</div><section class="section guide-video-library-section"><div class="section-head"><div><h2>Episode Library</h2><p>Browse actual video titles from connected channel playlists.</p></div></div><div id="guide-video-library"><div class="guide-video-loading">Connecting to YouTube playlists…</div></div></section></main>${footer()}`;
   };
   const ondemand = () => `${nav()}<main class="page-wrap"><section class="section"><div class="section-head"><div><h2>On Demand</h2><p>Browse the network's channel destinations and featured series.</p></div></div><div class="catalog-grid">${data.programs.map(p=>{const c=channel(p.channelId);return `<article class="catalog-card"><a href="${channelUrl(c.id)}"><img src="${esc(p.image)}" alt="${esc(p.title)}" loading="lazy"><div class="catalog-copy"><span class="eyebrow">${esc(c.number)} · ${esc(c.name)}</span><h3>${esc(p.title)}</h3><p>${esc(p.description)}</p><span class="text-link">Watch on CrowRules TV ↗</span></div></a>${p.playlistId?`<div class="catalog-copy"><a class="text-link" href="https://www.youtube.com/playlist?list=${encodeURIComponent(p.playlistId)}" target="_blank" rel="noopener">Open full YouTube playlist ↗</a></div>`:""}</article>`;}).join("")}</div></section></main>${footer()}`;
   const channelPage = () => {
@@ -88,6 +80,16 @@
     enhance();
     broadcastOps();
   };
+  function updateEpgClocks(){
+    const clock=$("#epg-clock");
+    if(clock)clock.textContent=new Date().toLocaleString([],{weekday:"long",month:"long",day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit"});
+    document.querySelectorAll("[data-countdown]").forEach(node=>{
+      const target=Number(node.dataset.countdown),seconds=Math.max(0,Math.floor((target-Date.now())/1000)),h=Math.floor(seconds/3600),m=Math.floor(seconds%3600/60),s=seconds%60;
+      const value=h?String(h).padStart(2,"0")+":"+String(m).padStart(2,"0")+":"+String(s).padStart(2,"0"):String(m).padStart(2,"0")+":"+String(s).padStart(2,"0");
+      node.textContent=(node.dataset.countdownLabel||"IN")+" "+value;
+    });
+  }
+  setInterval(updateEpgClocks,1000);
   const readStore=(key,fallback=[])=>{try{return JSON.parse(localStorage.getItem(key)||"null")||fallback;}catch{return fallback;}};
   const writeStore=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));}catch{}};
   async function loadGuideVideos(){
