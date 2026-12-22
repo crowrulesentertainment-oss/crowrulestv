@@ -432,12 +432,21 @@ async function loadPerformance(){
  if(failed){host.innerHTML='<p class="message error">Performance data could not load: '+esc(failed.error.message)+'</p>';return;}
  renderPerformance({samples:h.data||[],events:e.data||[],incidents:i.data||[],states:s.data||[],days});
 }
+let audienceRealtimeChannel=null,audienceRefreshTimer=null;
+function startAudienceRealtime(){
+ if(!client||audienceRealtimeChannel)return;
+ const channel=client.channel("crtv-mission-control-audience").on("postgres_changes",{event:"INSERT",schema:"public",table:"crtv_viewer_heartbeats"},()=>{
+  clearTimeout(audienceRefreshTimer);
+  audienceRefreshTimer=setTimeout(()=>loadAnalytics(),350);
+ }).subscribe(status=>{if(status==="SUBSCRIBED")console.info("Mission Control audience realtime connected.");else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED")console.warn("Audience realtime unavailable; 5-second refresh fallback remains active.");});
+ audienceRealtimeChannel=channel;
+}
 async function enter(user){
  if(!allowed(user)){if(broadcastRefreshTimer){clearInterval(broadcastRefreshTimer);broadcastRefreshTimer=null;}await client.auth.signOut();showDashboard(false);notice("Access denied. This account is not assigned a network_admin or network_owner app_metadata role.","error");return;}
- showDashboard(true);notice("Authenticated as "+user.email+".","ok");
+ showDashboard(true);startAudienceRealtime();notice("Authenticated as "+user.email+".","ok");
  try{await loadChannels();await loadHeroBanners();await loadPrograms();await loadPlayout();await loadBroadcastStatus();await loadAnalytics();await loadPerformance();}catch(e){notice("Database setup required: "+e.message+". Apply supabase/schema.sql plus both CrowRules TV 3.0 migrations, then check Data API access.","error");}
  if(broadcastRefreshTimer)clearInterval(broadcastRefreshTimer);
- broadcastRefreshTimer=setInterval(async()=>{if(broadcastRefreshBusy||!client)return;broadcastRefreshBusy=true;try{await loadBroadcastStatus();await loadAnalytics();await loadPerformance();}catch(e){console.warn("Mission Control refresh failed:",e.message);}finally{broadcastRefreshBusy=false;}},15000);
+ broadcastRefreshTimer=setInterval(async()=>{if(broadcastRefreshBusy||!client)return;broadcastRefreshBusy=true;try{await loadBroadcastStatus();await loadAnalytics();await loadPerformance();}catch(e){console.warn("Mission Control refresh failed:",e.message);}finally{broadcastRefreshBusy=false;}},5000);
 }
 function parseYouTubeVideoId(value){
  const raw=String(value||"").trim();
