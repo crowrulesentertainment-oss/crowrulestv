@@ -363,6 +363,92 @@ function loadYouTubeIframeApi(){
   setTimeout(()=>reject(new Error("YouTube player API timed out. Check network access and try again.")),15000);
  });
 }
+
+async function fetchYouTubePlaylistIds(playlistId){
+ const YT=await loadYouTubeIframeApi(),host=document.createElement("div");
+ host.style.cssText="position:fixed;left:-10000px;top:0;width:1px;height:1px;overflow:hidden";
+ document.body.append(host);
+ return new Promise((resolve,reject)=>{
+  let player,finished=false,tries=0;
+  const finish=(err,value)=>{if(finished)return;finished=true;clearInterval(poll);try{player?.destroy();}catch{}host.remove();err?reject(err):resolve(value);};
+  player=new YT.Player(host,{width:1,height:1,playerVars:{listType:"playlist",list:playlistId,playsinline:1},events:{
+   onReady:()=>{poll=setInterval(()=>{const ids=player?.getPlaylist?.()||[];if(ids.length)finish(null,ids);else if(++tries>=30)finish(new Error("Playlist could not be read. It may be private, empty, or unavailable."));},400);},
+   onError:e=>finish(new Error("YouTube playlist player error "+e.data+"."))
+  }});
+  let poll=setInterval(()=>{if(++tries>=35)finish(new Error("Timed out while reading playlist videos."));},500);
+ });
+}
+async function fetchPlaylistVideoRuntime(videoId){
+ const YT=await loadYouTubeIframeApi(),host=document.createElement("div");
+ host.style.cssText="position:fixed;left:-10000px;top:0;width:1px;height:1px;overflow:hidden";
+ document.body.append(host);
+ return new Promise((resolve,reject)=>{
+  let player,finished=false,tries=0,poll;
+  const finish=(err,value)=>{if(finished)return;finished=true;clearInterval(poll);try{player?.destroy();}catch{}host.remove();err?reject(err):resolve(value);};
+  player=new YT.Player(host,{width:1,height:1,videoId,playerVars:{autoplay:0,controls:0,playsinline:1},events:{
+   onReady:()=>{try{player.cueVideoById(videoId);}catch(e){finish(e);}},
+   onError:e=>finish(new Error("Video "+videoId+" is unavailable (YouTube player error "+e.data+")."))
+  }});
+  poll=setInterval(()=>{try{const seconds=player?.getDuration?.();if(Number.isFinite(seconds)&&seconds>0)finish(null,Math.round(seconds));else if(++tries>=45)finish(new Error("Runtime unavailable for "+videoId+"."));}catch(e){if(++tries>=45)finish(e);}},300);
+ });
+}
+async function generatePlaylistGuide(){
+ const button=$("#generate-playlist-guide"),startInput=$("#playlist-guide-start"),daysInput=$("#playlist-guide-days");
+ if(!button||button.disabled)return;
+ const start=new Date(startInput.value),days=Math.max(1,Math.min(14,Number(daysInput.value)||7));
+ if(!startInput.value||Number.isNaN(start.getTime())){notice("Choose a valid schedule start time.","error");return;}
+ const horizon=new Date(start.getTime()+days*86400000),targets=channels.filter(c=>c.is_active!==false&&(c.playlists?.length||c.playlist_id));
+ if(!targets.length){notice("No active channels have YouTube playlists saved. Add playlists in Channel Management first.","error");return;}
+ button.disabled=true;button.textContent="Reading playlists…";
+ const report=[],allInserts=[];
+ try{
+  for(const ch of targets){
+   const playlistRows=(ch.playlists?.length?ch.playlists:[{title:ch.name,playlist_id:ch.playlist_id}]).filter(p=>p.playlist_id);
+   const videos=[],seen=new Set();
+   for(const playlist of playlistRows){
+    let ids;
+    try{ids=await fetchYouTubePlaylistIds(playlist.playlist_id);}
+    catch(error){report.push("CH "+ch.channel_number+": "+playlist.title+" — "+error.message);continue;}
+    for(let i=0;i<ids.length;i++){const id=ids[i];if(!seen.has(id)){seen.add(id);videos.push({id,playlistTitle:playlist.title||ch.name,playlistId:playlist.playlist_id,position:i+1});}}
+   }
+   if(!videos.length){report.push("CH "+ch.channel_number+": no readable public playlist videos.");continue;}
+   const {data:existing,error:existingError}=await client.from("crtv_programs").select("id,title").eq("channel_id",ch.id).lt("starts_at",horizon.toISOString()).gt("ends_at",start.toISOString()).limit(1);
+   if(existingError)throw new Error("Could not check existing schedule for CH "+ch.channel_number+": "+existingError.message);
+   if(existing?.length){report.push("CH "+ch.channel_number+": skipped to protect existing scheduled entries.");continue;}
+   button.textContent="Checking runtimes · CH "+ch.channel_number+" · 0/"+videos.length;
+   const resolved=[];
+   for(let i=0;i<videos.length;i++){
+    const video=videos[i];
+    button.textContent="Checking runtimes · CH "+ch.channel_number+" · "+(i+1)+"/"+videos.length;
+    try{
+     const [seconds,metaResponse]=await Promise.all([
+      fetchPlaylistVideoRuntime(video.id),
+      fetch("https://www.youtube.com/oembed?url="+encodeURIComponent("https://www.youtube.com/watch?v="+video.id)+"&format=json").then(r=>r.ok?r.json():null).catch(()=>null)
+     ]);
+     resolved.push({...video,seconds,title:metaResponse?.title||video.playlistTitle+" · Episode "+video.position});
+    }catch(error){report.push("CH "+ch.channel_number+": skipped "+video.id+" ("+error.message+")");}
+   }
+   if(!resolved.length){report.push("CH "+ch.channel_number+": no videos had a verified runtime.");continue;}
+   let cursor=start.getTime(),index=0,count=0;
+   while(cursor<horizon.getTime()&&count<1500){
+    const video=resolved[index%resolved.length],end=cursor+video.seconds*1000;
+    if(end>horizon.getTime())break;
+    allInserts.push({channel_id:ch.id,title:video.title.slice(0,120),description:"Automatically scheduled from "+video.playlistTitle+" · Playlist rotation repeats in order.",video_id:video.id,duration_seconds:video.seconds,starts_at:new Date(cursor).toISOString(),ends_at:new Date(end).toISOString(),is_published:true,is_featured:false});
+    cursor=end;index++;count++;
+   }
+   report.push("CH "+ch.channel_number+" "+ch.name+": "+count+" episodes scheduled from "+resolved.length+" verified playlist videos.");
+  }
+  if(!allInserts.length){notice(report.join(" | ")||"No schedule entries were generated.","error");return;}
+  for(let i=0;i<allInserts.length;i+=100){
+   const {error}=await client.from("crtv_programs").insert(allInserts.slice(i,i+100));
+   if(error)throw new Error("Schedule insert failed after "+i+" entries: "+error.message);
+  }
+  await loadPrograms();
+  notice("Published "+allInserts.length+" TV Guide entries across "+targets.length+" playlist-enabled channels. "+report.join(" | "),"ok");
+ }catch(error){notice("Playlist schedule generation stopped: "+error.message+(report.length?" "+report.join(" | "):""),"error");}
+ finally{button.disabled=false;button.textContent="Generate 24/7 playlist schedule";}
+}
+
 async function fetchYouTubeRuntime(videoId){
  const YT=await loadYouTubeIframeApi(),host=$("#youtube-runtime-player");host.innerHTML="";
  return new Promise((resolve,reject)=>{
@@ -393,6 +479,8 @@ async function init(){
  $("#incident-form")?.addEventListener("submit",async e=>{e.preventDefault();const btn=$("#incident-submit");btn.disabled=true;const {data:{user}}=await client.auth.getUser();const payload={channel_id:$("#incident-channel").value||null,severity:$("#incident-severity").value,title:$("#incident-title").value.trim(),description:$("#incident-description").value.trim(),reported_by:user?.id||null};const {error}=await client.from("crtv_incidents").insert(payload);btn.disabled=false;if(error){notice("Incident report could not be created: "+error.message,"error");return;}e.currentTarget.reset();notice("Incident report created and added to the network log.","ok");await loadPerformance();});
  $("#playout-form")?.addEventListener("submit",async e=>{e.preventDefault();const start=new Date($("#playout-start").value),end=new Date($("#playout-end").value);if(!(end>start)){notice("Playout end time must be after start time.","error");return;}const type=$("#playout-type").value,source=$("#playout-source").value.trim();if(!/^https:\/\//i.test(source)){notice("All playout sources must use HTTPS.","error");return;}const channelId=$("#playout-channel").value;const {data:conflicts,error:conflictError}=await client.from("crtv_playout_schedule").select("id,title").eq("channel_id",channelId).eq("enabled",true).lt("starts_at",end.toISOString()).gt("ends_at",start.toISOString()).limit(5);if(conflictError){notice("Could not validate playout conflicts: "+conflictError.message,"error");return;}if(conflicts?.length){notice("Scheduling conflict: this channel already has an enabled item overlapping this time. Disable or reschedule the conflicting item first.","error");return;}const payload={channel_id:channelId,title:$("#playout-title").value.trim(),source_type:type,source_id:source,starts_at:start.toISOString(),ends_at:end.toISOString(),priority:Number($("#playout-priority").value)||100,repeat_rule:null,enabled:true};const {error}=await client.from("crtv_playout_schedule").insert(payload);if(error){notice("Could not add playout item: "+error.message,"error");return;}e.currentTarget.reset();notice("Playout item added. It will execute when the private broadcast worker is deployed and configured.","ok");await loadPlayout();});
 
+ $("#generate-playlist-guide")?.addEventListener("click",generatePlaylistGuide);
+ $("#playlist-guide-start").value=localDateTimeInput(new Date(Math.ceil(Date.now()/60000)*60000));
  $("#fetch-runtime").addEventListener("click",async()=>{
   const id=parseYouTubeVideoId($("#program-video").value),status=$("#runtime-status"),button=$("#fetch-runtime");
   if(!id){notice("Enter a valid individual YouTube video URL or 11-character video ID.","error");return;}
