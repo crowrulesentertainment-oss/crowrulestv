@@ -141,7 +141,7 @@ function bindVisualScheduleControls(){
  $("#mc-day-next")?.addEventListener("click",()=>{const d=new Date(visualScheduleDate+"T00:00:00");d.setDate(d.getDate()+1);visualScheduleDate=d.toLocaleDateString("en-CA");renderVisualSchedule(visualSchedulePrograms);});
 }
 async function loadPrograms(){
- const {data,error}=await client.from("crtv_programs").select("id,title,description,starts_at,ends_at,channel_id,is_featured,is_published,video_id,duration_seconds,crtv_channels(name,channel_number)").order("starts_at").limit(100);
+ const {data,error}=await client.from("crtv_programs").select("id,title,description,starts_at,ends_at,channel_id,is_featured,is_published,video_id,duration_seconds,crtv_channels(name,channel_number)").order("starts_at").limit(1000);
  if(error){$("#program-list").innerHTML='<p class="muted">Schedule table or runtime migration is not ready. Apply supabase/schema.sql and 20261221_program_episode_runtime.sql. '+esc(error.message)+'</p>';return;}
  const list=$("#program-list"),now=Date.now();
  const search=$("#program-search"),filter=$("#program-filter"),channelFilter=$("#program-channel-filter");
