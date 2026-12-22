@@ -210,8 +210,37 @@ async function loadPlayout(){
 }
 
 
-async function loadBroadcastStatus(){
- const target=$("#broadcast-status");if(!target)return;
+
+async function loadOutputReadiness(){
+ const host=$("#output-readiness");if(!host)return;
+ const {data,error}=await client.from("crtv_output_readiness").select("id,channel_id,output_type,readiness_status,diagnostic_message,checked_at,updated_at").order("output_type");
+ if(error){host.innerHTML='<p class="message error">Output readiness records could not be loaded: '+esc(error.message)+'</p>';return;}
+ const items=data||[],labels={youtube_live:"YouTube Live",website_hls:"Website HLS",cloudflare_r2:"Cloudflare R2"};
+ const states=["not_configured","awaiting_credentials","ready_to_start","starting","live","degraded","offline","error"];
+ const pretty=s=>String(s||"not_configured").replaceAll("_"," ").toUpperCase();
+ host.innerHTML='<div class="output-readiness-intro"><div><b>OUTPUT READINESS & DIAGNOSTICS</b><p class="muted">Status is operator/worker reported. A saved “Live” status is not independently verified unless the worker also reports a fresh successful stream check.</p></div><span class="muted">'+items.length+' output records</span></div>'+
+ channels.filter(c=>c.is_active!==false).map(ch=>{
+  const outputs=["youtube_live","website_hls","cloudflare_r2"].map(type=>{
+   const x=items.find(v=>v.channel_id===ch.id&&v.output_type===type);
+   const status=x?.readiness_status||"not_configured";
+   const reason=x?.diagnostic_message||"No diagnostic has been reported.";
+   return '<article class="output-diagnostic" data-output-id="'+esc(x?.id||"")+'" data-channel-id="'+esc(ch.id)+'" data-output-type="'+type+'"><div class="output-diagnostic-head"><b>'+labels[type]+'</b><span class="output-state state-'+status+'">'+pretty(status)+'</span></div><label>READINESS STATUS<select class="output-status-select">'+states.map(v=>'<option value="'+v+'" '+(v===status?'selected':'')+'>'+pretty(v)+'</option>').join("")+'</select></label><label>DIAGNOSTIC / BLOCKER<textarea class="output-diagnostic-message" maxlength="1200" rows="2">'+esc(reason)+'</textarea></label><div class="output-diagnostic-foot"><small>'+(x?.checked_at?'Last checked '+new Date(x.checked_at).toLocaleString():'Not yet checked')+'</small><button class="btn output-save" type="button">Save diagnostic</button></div></article>';
+  }).join("");
+  return '<section class="output-channel"><div class="output-channel-head"><b>CH '+String(ch.channel_number).padStart(2,"0")+' · '+esc(ch.name)+'</b><span>'+outputs.length+' outputs tracked</span></div><div class="output-diagnostic-grid">'+outputs+'</div></section>';
+ }).join("")||'<p class="muted">No active channels are available for output diagnostics.</p>';
+ host.querySelectorAll(".output-save").forEach(button=>button.addEventListener("click",async()=>{
+  const card=button.closest(".output-diagnostic"),channelId=card.dataset.channelId,type=card.dataset.outputType;
+  const status=card.querySelector(".output-status-select").value,message=card.querySelector(".output-diagnostic-message").value.trim();
+  if(!message){notice("Add a diagnostic explaining the output status before saving.","error");return;}
+  button.disabled=true;const {data:{user}}=await client.auth.getUser();
+  const {error:saveError}=await client.from("crtv_output_readiness").upsert({channel_id:channelId,output_type:type,readiness_status:status,diagnostic_message:message,checked_at:new Date().toISOString(),updated_at:new Date().toISOString(),updated_by:user?.id||null},{onConflict:"channel_id,output_type"});
+  button.disabled=false;
+  if(saveError){notice("Could not save output diagnostic: "+saveError.message,"error");return;}
+  notice("Output readiness saved.","ok");await loadOutputReadiness();
+ }));
+}
+\nasync function loadBroadcastStatus(){
+ const target=$("#broadcast-status");if(!target)return;\n await loadOutputReadiness();
  const {data,error}=await client.from("crtv_broadcast_state").select("channel_id,status,current_title,worker_id,worker_version,heartbeat_at,stream_checked_at,stream_ok,stream_detail,last_error").order("channel_id");
  if(error){target.innerHTML='<p class="message error">Broadcast telemetry tables are not ready. Apply the CrowRules TV 3.0 migration. '+esc(error.message)+'</p>';return;}
  const rows=data||[],byId=new Map(rows.map(x=>[x.channel_id,x]));
