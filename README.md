@@ -77,5 +77,5 @@ The viewer site now includes a free CROW account experience at `membership.html`
 - The migration scopes the free plan and subscriptions to `site_key='tv'`; it does not disable or change shared plans used by other CrowRules divisions.
 - Member profile, subscription, favorites, and watch-history access is protected by Row Level Security. The enrollment RPC is executable only by authenticated users.
 - The browser uses only the existing Supabase publishable key in `assets/js/supabase-config.js`. Never expose a service-role or secret key.
-- Configure Supabase Auth's Site URL and Redirect URLs to include `https://crowrulesentertainment-oss.github.io/crowrulestv/` so email-confirmation links return to the deployed site.
+- Set Supabase Auth Site URL to `https://crowrulesentertainment-oss.github.io/crowrulestv/` and add both `https://crowrulesentertainment-oss.github.io/crowrulestv/` and `https://crowrulesentertainment-oss.github.io/crowrulestv/membership.html` to the Redirect URLs allowlist. The membership flow now sends confirmation links back to `membership.html`.
 - Paid membership and checkout are intentionally not enabled for CrowRules TV yet.
