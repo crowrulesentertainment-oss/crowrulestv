@@ -82,3 +82,51 @@ on conflict (id) do update set
 -- Assign an administrator in Supabase Dashboard > Authentication > Users:
 -- Edit app_metadata to include {"role":"network_owner"} or {"role":"network_admin"}.
 -- Do not use user_metadata for authorization; users can edit their own user_metadata.
+
+
+-- CrowRules TV 2.0 broadcast operations extensions (safe to re-run).
+alter table public.crtv_channels
+  add column if not exists logo_url text,
+  add column if not exists stream_url text,
+  add column if not exists is_featured boolean not null default false;
+
+alter table public.crtv_programs
+  add column if not exists is_featured boolean not null default false;
+
+create index if not exists crtv_programs_featured_time_idx
+  on public.crtv_programs(is_featured, starts_at) where is_published = true;
+
+-- A playout worker can consume this queue to build a real continuous channel.
+-- GitHub Pages does not execute this worker; run it on an always-on host.
+create table if not exists public.crtv_playout_schedule (
+  id uuid primary key default gen_random_uuid(),
+  channel_id text not null references public.crtv_channels(id) on delete cascade,
+  title text not null,
+  source_type text not null check (source_type in ('youtube_video','youtube_playlist','direct_media','live_input')),
+  source_id text not null,
+  starts_at timestamptz not null,
+  ends_at timestamptz not null,
+  repeat_rule text,
+  priority integer not null default 100,
+  enabled boolean not null default true,
+  created_at timestamptz not null default now(),
+  constraint crtv_playout_valid_time check (ends_at > starts_at)
+);
+
+create index if not exists crtv_playout_queue_idx
+  on public.crtv_playout_schedule(channel_id, enabled, starts_at, priority);
+
+alter table public.crtv_playout_schedule enable row level security;
+grant select on public.crtv_playout_schedule to anon, authenticated;
+grant insert, update, delete on public.crtv_playout_schedule to authenticated;
+
+drop policy if exists "Public can view enabled playout schedule" on public.crtv_playout_schedule;
+create policy "Public can view enabled playout schedule"
+on public.crtv_playout_schedule for select to anon, authenticated
+using (enabled = true);
+
+drop policy if exists "Network admins manage playout schedule" on public.crtv_playout_schedule;
+create policy "Network admins manage playout schedule"
+on public.crtv_playout_schedule for all to authenticated
+using ((select auth.jwt() -> 'app_metadata' ->> 'role') in ('network_admin','network_owner'))
+with check ((select auth.jwt() -> 'app_metadata' ->> 'role') in ('network_admin','network_owner'));
