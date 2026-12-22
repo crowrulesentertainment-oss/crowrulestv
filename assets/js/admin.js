@@ -269,12 +269,51 @@ async function loadAnalytics(){
  if(failure){host.innerHTML='<p class="message error">Analytics could not load: '+esc(failure.error.message)+'</p>';return;}
  renderAnalytics({programs:p.data||[],events:e.data||[],queue:q.data||[],states:s.data||[],days});
 }
+function renderPerformance({samples,events,incidents,states,days}){
+ const host=$("#performance-content");if(!host)return;
+ const now=Date.now(),active=channels.filter(c=>c.is_active!==false);
+ const byChannel=active.map(c=>{
+  const rows=(samples||[]).filter(s=>s.channel_id===c.id).sort((a,b)=>new Date(a.sampled_at)-new Date(b.sampled_at));
+  const healthy=rows.filter(s=>s.stream_ok===true&&s.heartbeat_at&&new Date(s.sampled_at)-new Date(s.heartbeat_at)<=90000&&["on_air","fallback"].includes(s.status)).length;
+  const pct=rows.length?healthy/rows.length*100:null;
+  const interruptions=(events||[]).filter(e=>e.channel_id===c.id&&e.event_type==="broadcast_state_changed"&&e.severity==="error").length;
+  const latest=rows.at(-1);
+  return {c,rows,healthy,pct,interruptions,latest};
+ });
+ const allSamples=samples||[],healthySamples=allSamples.filter(s=>s.stream_ok===true&&s.heartbeat_at&&new Date(s.sampled_at)-new Date(s.heartbeat_at)<=90000&&["on_air","fallback"].includes(s.status));
+ const uptime=allSamples.length?healthySamples.length/allSamples.length*100:null;
+ const outageEvents=(events||[]).filter(e=>e.event_type==="broadcast_state_changed"&&e.severity==="error");
+ const open=(incidents||[]).filter(i=>i.status!=="resolved").length;
+ const daysCount=days===7?7:days===30?14:18,span=days/daysCount;
+ const bins=Array.from({length:daysCount},(_,i)=>{const start=now-days*86400000+i*span*86400000,end=start+span*86400000;const n=allSamples.filter(s=>new Date(s.sampled_at).getTime()>=start&&new Date(s.sampled_at).getTime()<end&&!(s.stream_ok===true&&s.heartbeat_at&&new Date(s.sampled_at)-new Date(s.heartbeat_at)<=90000&&["on_air","fallback"].includes(s.status))).length;return {label:new Date(start).toLocaleDateString([],{month:"short",day:"numeric"}),n};});
+ const max=Math.max(1,...bins.map(x=>x.n));
+ const uptimeLabel=uptime===null?"—":uptime.toFixed(2)+"%";
+ const table=byChannel.map(x=>'<tr><td>CH '+esc(x.c.channel_number)+' · '+esc(x.c.name)+'</td><td>'+(x.pct===null?'No history':x.pct.toFixed(2)+'%')+'</td><td><div class="reliability-track"><i style="width:'+(x.pct===null?0:x.pct)+'%"></i></div></td><td>'+x.interruptions+'</td><td>'+x.rows.length+'</td></tr>').join("");
+ const bars=bins.map(x=>'<span><b>'+x.n+'</b><i style="height:'+Math.max(2,x.n/max*100)+'%"></i><small>'+esc(x.label)+'</small></span>').join("");
+ host.innerHTML='<div class="performance-kpis"><article><small>SAMPLED NETWORK UPTIME</small><b>'+uptimeLabel+'</b><span>Healthy samples / all samples</span></article><article><small>STREAM INTERRUPTIONS</small><b>'+outageEvents.length+'</b><span>Recorded unhealthy state transitions</span></article><article><small>OPEN INCIDENTS</small><b>'+open+'</b><span>Not yet resolved</span></article><article><small>HEALTH SAMPLES</small><b>'+allSamples.length+'</b><span>Last '+days+' days · 1-minute sampling</span></article></div><div class="performance-grid"><section class="performance-card"><h3>Channel reliability</h3><p class="muted">Reliability is calculated from collected samples. A sample counts healthy only with a fresh heartbeat, an on-air/fallback state and a successful output check.</p><div class="analytics-table-wrap"><table class="performance-table"><thead><tr><th>CHANNEL</th><th>RELIABILITY</th><th>LEVEL</th><th>INTERRUPTIONS</th><th>SAMPLES</th></tr></thead><tbody>'+table+'</tbody></table></div></section><section class="performance-card"><h3>Unhealthy sample trend</h3><p class="muted">Number of unhealthy samples per interval in the selected window.</p><div class="performance-bars">'+bars+'</div></section></div><p class="muted analytics-foot">Window: last '+days+' days. Uptime is sample-based, not a claim of continuous second-by-second monitoring. No samples means reliability is not yet measurable.</p>';
+ const list=$("#incident-list");if(!list)return;
+ list.innerHTML=(incidents||[]).length?(incidents||[]).map(i=>{const ch=channels.find(c=>c.id===i.channel_id);return '<article class="incident-row" data-severity="'+esc(i.severity)+'" data-status="'+esc(i.status)+'"><div class="incident-head"><b>'+esc(i.title)+'</b><span class="pill">'+esc(i.severity.toUpperCase())+' · '+esc(i.status.toUpperCase())+'</span></div><p class="muted">'+esc(i.description)+'</p><div class="incident-meta">'+esc(ch?('CH '+ch.channel_number+' · '+ch.name):'Network-wide / Unassigned')+' · Opened '+new Date(i.opened_at).toLocaleString()+(i.resolved_at?' · Resolved '+new Date(i.resolved_at).toLocaleString():'')+'</div><div class="incident-controls"><select data-incident-status="'+esc(i.id)+'"><option value="open" '+(i.status==="open"?"selected":"")+'>Open</option><option value="investigating" '+(i.status==="investigating"?"selected":"")+'>Investigating</option><option value="monitoring" '+(i.status==="monitoring"?"selected":"")+'>Monitoring</option><option value="resolved" '+(i.status==="resolved"?"selected":"")+'>Resolved</option></select><input data-incident-notes="'+esc(i.id)+'" maxlength="2000" placeholder="Resolution / investigation notes" value="'+esc(i.resolution_notes||"")+'"><button class="btn save-incident" data-save-incident="'+esc(i.id)+'" type="button">Save update</button></div></article>';}).join(""):'<p class="muted">No incidents have been reported in this period.</p>';
+ list.querySelectorAll("[data-save-incident]").forEach(btn=>btn.addEventListener("click",async()=>{const id=btn.dataset.saveIncident,status=list.querySelector('[data-incident-status="'+id+'"]').value,notes=list.querySelector('[data-incident-notes="'+id+'"]').value.trim();btn.disabled=true;const resolved=status==="resolved";const {error}=await client.from("crtv_incidents").update({status,resolution_notes:notes||null,resolved_at:resolved?new Date().toISOString():null,updated_at:new Date().toISOString()}).eq("id",id);btn.disabled=false;if(error){notice("Incident update failed: "+error.message,"error");return;}notice("Incident updated.","ok");await loadPerformance();}));
+}
+async function loadPerformance(){
+ const host=$("#performance-content");if(!host||!client)return;
+ const days=Number($("#analytics-range")?.value)||30,cutoff=new Date(Date.now()-days*86400000).toISOString();
+ const [h,e,i,s]=await Promise.all([
+  client.from("crtv_broadcast_health_samples").select("channel_id,sampled_at,status,heartbeat_at,stream_ok").gte("sampled_at",cutoff).order("sampled_at",{ascending:true}).limit(12000),
+  client.from("crtv_broadcast_events").select("channel_id,event_type,severity,message,created_at").gte("created_at",cutoff).order("created_at",{ascending:false}).limit(2000),
+  client.from("crtv_incidents").select("id,channel_id,title,description,severity,status,opened_at,updated_at,resolved_at,resolution_notes").gte("opened_at",cutoff).order("opened_at",{ascending:false}).limit(500),
+  client.from("crtv_broadcast_state").select("channel_id,status,heartbeat_at,stream_ok")
+ ]);
+ const failed=[h,e,i,s].find(x=>x.error);
+ if(failed){host.innerHTML='<p class="message error">Performance data could not load: '+esc(failed.error.message)+'</p>';return;}
+ renderPerformance({samples:h.data||[],events:e.data||[],incidents:i.data||[],states:s.data||[],days});
+}
 async function enter(user){
  if(!allowed(user)){if(broadcastRefreshTimer){clearInterval(broadcastRefreshTimer);broadcastRefreshTimer=null;}await client.auth.signOut();showDashboard(false);notice("Access denied. This account is not assigned a network_admin or network_owner app_metadata role.","error");return;}
  showDashboard(true);notice("Authenticated as "+user.email+".","ok");
- try{await loadChannels();await loadPrograms();await loadPlayout();await loadBroadcastStatus();await loadAnalytics();}catch(e){notice("Database setup required: "+e.message+". Apply supabase/schema.sql plus both CrowRules TV 3.0 migrations, then check Data API access.","error");}
+ try{await loadChannels();await loadPrograms();await loadPlayout();await loadBroadcastStatus();await loadAnalytics();await loadPerformance();}catch(e){notice("Database setup required: "+e.message+". Apply supabase/schema.sql plus both CrowRules TV 3.0 migrations, then check Data API access.","error");}
  if(broadcastRefreshTimer)clearInterval(broadcastRefreshTimer);
- broadcastRefreshTimer=setInterval(async()=>{if(broadcastRefreshBusy||!client)return;broadcastRefreshBusy=true;try{await loadBroadcastStatus();await loadAnalytics();}catch(e){console.warn("Mission Control refresh failed:",e.message);}finally{broadcastRefreshBusy=false;}},15000);
+ broadcastRefreshTimer=setInterval(async()=>{if(broadcastRefreshBusy||!client)return;broadcastRefreshBusy=true;try{await loadBroadcastStatus();await loadAnalytics();await loadPerformance();}catch(e){console.warn("Mission Control refresh failed:",e.message);}finally{broadcastRefreshBusy=false;}},15000);
 }
 function parseYouTubeVideoId(value){
  const raw=String(value||"").trim();
@@ -313,11 +352,13 @@ async function init(){
  client=window.supabase.createClient(cfg.url,cfg.anonKey);
  $("#config-note").textContent="Project configured. Authorized administrator sign-in is enabled.";
  $("#login-btn").addEventListener("click",async()=>{const email=$("#email").value.trim(),password=$("#password").value;const {data,error}=await client.auth.signInWithPassword({email,password});if(error){notice(error.message,"error");return;}await enter(data.user);});
- $("#refresh-broadcast")?.addEventListener("click",loadBroadcastStatus);$("#refresh-analytics")?.addEventListener("click",loadAnalytics);$("#analytics-range")?.addEventListener("change",loadAnalytics);
+ $("#refresh-broadcast")?.addEventListener("click",loadBroadcastStatus);$("#refresh-analytics")?.addEventListener("click",loadAnalytics);$("#refresh-performance")?.addEventListener("click",loadPerformance);$("#analytics-range")?.addEventListener("change",()=>{loadAnalytics();loadPerformance();});
  bindVisualScheduleControls();
  $("#reload-btn").addEventListener("click",async()=>{try{await loadChannels();await loadPrograms();await loadPlayout();await loadBroadcastStatus();notice("Network data refreshed.","ok");}catch(e){notice(e.message,"error");}});
  $("#logout-btn").addEventListener("click",async()=>{await client.auth.signOut();showDashboard(false);notice("Signed out.","ok");});
 
+ $("#incident-channel").innerHTML='<option value="">Network-wide / Unassigned</option>'+channels.map(c=>'<option value="'+esc(c.id)+'">CH '+esc(c.channel_number)+' · '+esc(c.name)+'</option>').join("");
+ $("#incident-form")?.addEventListener("submit",async e=>{e.preventDefault();const btn=$("#incident-submit");btn.disabled=true;const {data:{user}}=await client.auth.getUser();const payload={channel_id:$("#incident-channel").value||null,severity:$("#incident-severity").value,title:$("#incident-title").value.trim(),description:$("#incident-description").value.trim(),reported_by:user?.id||null};const {error}=await client.from("crtv_incidents").insert(payload);btn.disabled=false;if(error){notice("Incident report could not be created: "+error.message,"error");return;}e.currentTarget.reset();notice("Incident report created and added to the network log.","ok");await loadPerformance();});
  $("#playout-form")?.addEventListener("submit",async e=>{e.preventDefault();const start=new Date($("#playout-start").value),end=new Date($("#playout-end").value);if(!(end>start)){notice("Playout end time must be after start time.","error");return;}const type=$("#playout-type").value,source=$("#playout-source").value.trim();if(!/^https:\/\//i.test(source)){notice("All playout sources must use HTTPS.","error");return;}const channelId=$("#playout-channel").value;const {data:conflicts,error:conflictError}=await client.from("crtv_playout_schedule").select("id,title").eq("channel_id",channelId).eq("enabled",true).lt("starts_at",end.toISOString()).gt("ends_at",start.toISOString()).limit(5);if(conflictError){notice("Could not validate playout conflicts: "+conflictError.message,"error");return;}if(conflicts?.length){notice("Scheduling conflict: this channel already has an enabled item overlapping this time. Disable or reschedule the conflicting item first.","error");return;}const payload={channel_id:channelId,title:$("#playout-title").value.trim(),source_type:type,source_id:source,starts_at:start.toISOString(),ends_at:end.toISOString(),priority:Number($("#playout-priority").value)||100,repeat_rule:null,enabled:true};const {error}=await client.from("crtv_playout_schedule").insert(payload);if(error){notice("Could not add playout item: "+error.message,"error");return;}e.currentTarget.reset();notice("Playout item added. It will execute when the private broadcast worker is deployed and configured.","ok");await loadPlayout();});
 
  $("#fetch-runtime").addEventListener("click",async()=>{
