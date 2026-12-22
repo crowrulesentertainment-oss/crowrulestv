@@ -45,16 +45,36 @@ function formatProgramRuntime(seconds){
 async function loadPrograms(){
  const {data,error}=await client.from("crtv_programs").select("id,title,description,starts_at,ends_at,channel_id,is_featured,is_published,video_id,duration_seconds,crtv_channels(name,channel_number)").order("starts_at").limit(100);
  if(error){$("#program-list").innerHTML='<p class="muted">Schedule table or runtime migration is not ready. Apply supabase/schema.sql and 20261221_program_episode_runtime.sql. '+esc(error.message)+'</p>';return;}
- const list=$("#program-list");
- list.innerHTML=(data||[]).map(p=>{
-  const video=p.video_id?'<a target="_blank" rel="noopener" href="https://www.youtube.com/watch?v='+encodeURIComponent(p.video_id)+'">Open episode ↗</a>':"No episode linked";
-  return '<article class="channel-editor" data-program-id="'+esc(p.id)+'"><div class="channel-editor-head"><b>'+esc(p.crtv_channels?.channel_number)+' · '+esc(p.crtv_channels?.name)+' — '+esc(p.title)+'</b><span class="status">'+(p.is_published?'PUBLISHED':'DRAFT')+(p.is_featured?' · FEATURED':'')+'</span></div><p class="muted">'+new Date(p.starts_at).toLocaleString()+' – '+new Date(p.ends_at).toLocaleString()+'<br>Actual runtime: '+esc(formatProgramRuntime(p.duration_seconds))+' · '+video+'</p><div class="toolbar"><button class="btn edit-program" type="button">Edit entry</button><button class="btn delete-program" type="button">Delete schedule entry</button></div></article>';
- }).join("")||'<p class="muted">No schedule entries yet.</p>';
+ const list=$("#program-list"),now=Date.now();
+ const search=$("#program-search"),filter=$("#program-filter"),channelFilter=$("#program-channel-filter");
+ if(channelFilter&&channelFilter.options.length===1){(data||[]).reduce((map,p)=>{const c=p.crtv_channels;if(c?.name)map.set(p.channel_id,c);return map;},new Map()).forEach((c,id)=>{const option=document.createElement("option");option.value=id;option.textContent=(c.channel_number?c.channel_number+" · ":"")+c.name;channelFilter.append(option);});}
+ const paint=()=>{
+  const q=(search?.value||"").trim().toLowerCase(),mode=filter?.value||"all",channel=channelFilter?.value||"all";
+  const filtered=(data||[]).filter(p=>{
+   const text=[p.title,p.description,p.crtv_channels?.name,p.crtv_channels?.channel_number].join(" ").toLowerCase();
+   const start=new Date(p.starts_at).getTime(),end=new Date(p.ends_at).getTime();
+   return (!q||text.includes(q))&&(channel==="all"||p.channel_id===channel)&&(mode==="all"||(mode==="upcoming"&&start>now)||(mode==="past"&&end<now)||(mode==="published"&&p.is_published)||(mode==="draft"&&!p.is_published));
+  });
+  list.innerHTML=filtered.map(p=>{
+   const video=p.video_id?'<a target="_blank" rel="noopener" href="https://www.youtube.com/watch?v='+encodeURIComponent(p.video_id)+'">Open episode ↗</a>':"No episode linked";
+   return '<article class="channel-editor" data-program-id="'+esc(p.id)+'"><div class="channel-editor-head"><b>'+esc(p.crtv_channels?.channel_number)+' · '+esc(p.crtv_channels?.name)+' — '+esc(p.title)+'</b><span class="status">'+(p.is_published?'PUBLISHED':'DRAFT')+(p.is_featured?' · FEATURED':'')+'</span></div><p class="muted">'+new Date(p.starts_at).toLocaleString()+' – '+new Date(p.ends_at).toLocaleString()+'<br>Actual runtime: '+esc(formatProgramRuntime(p.duration_seconds))+' · '+video+'</p><div class="toolbar"><button class="btn edit-program" type="button">Edit entry</button><button class="btn toggle-publish" type="button">'+(p.is_published?'Unpublish':'Publish')+'</button><button class="btn delete-program" type="button">Delete schedule entry</button></div></article>';
+  }).join("")||'<p class="muted">No matching schedule entries.</p>';
+ };
+ paint();
+ [search,filter,channelFilter].forEach(el=>el?.addEventListener("input",paint));
+ [filter,channelFilter].forEach(el=>el?.addEventListener("change",paint));
  list.querySelectorAll(".delete-program").forEach(button=>button.addEventListener("click",async()=>{
   const card=button.closest("[data-program-id]");if(!confirm("Delete this published guide entry? This does not delete the YouTube video."))return;
   button.disabled=true;const {error}=await client.from("crtv_programs").delete().eq("id",card.dataset.programId);
   if(error){button.disabled=false;notice("Could not delete schedule entry: "+error.message,"error");return;}
   notice("Schedule entry deleted. The YouTube episode remains untouched.","ok");await loadPrograms();
+ }));
+ list.querySelectorAll(".toggle-publish").forEach(button=>button.addEventListener("click",async()=>{
+  const card=button.closest("[data-program-id]"),p=(data||[]).find(x=>x.id===card.dataset.programId);if(!p)return;
+  button.disabled=true;const next=!p.is_published;
+  const {error}=await client.from("crtv_programs").update({is_published:next}).eq("id",p.id);
+  if(error){button.disabled=false;notice("Could not change publication status: "+error.message,"error");return;}
+  notice(next?"Program published to the public guide.":"Program unpublished and hidden from the public guide.","ok");await loadPrograms();
  }));
  list.querySelectorAll(".edit-program").forEach(button=>button.addEventListener("click",()=>{
   const card=button.closest("[data-program-id]"),p=(data||[]).find(x=>x.id===card.dataset.programId);if(!p)return;
