@@ -137,7 +137,7 @@ async function launch(channel, item, isFallback=false) {
   await record(channelId,{
     status:"starting",current_playout_id:item.id || null,current_title:item.title,
     stream_checked_at:new Date().toISOString(),stream_ok:null,
-    stream_detail:JSON.stringify({youtube:"starting",hls:"starting",hls_url:publicUrl(channelId),fallback:isFallback}),
+    stream_detail:JSON.stringify({youtube:"starting",youtube_key_configured:true,hls:"starting",hls_url:publicUrl(channelId),fallback:isFallback}),
     last_error:null
   },{type:"playout_started",message:`Starting ${isFallback?"fallback":"scheduled"} item: ${item.title}`,details:{source_type:item.source_type}});
 }
@@ -157,7 +157,7 @@ async function syncChannel(channel) {
       return;
     }
     if (existing) await clearChannel(channelId);
-    await record(channelId,{status:"offline",current_playout_id:null,current_title:null,stream_checked_at:now,stream_ok:false,stream_detail:"No active schedule item or enabled fallback.",last_error:null});
+    await record(channelId,{status:"offline",current_playout_id:null,current_title:null,stream_checked_at:now,stream_ok:false,stream_detail:JSON.stringify({youtube_key_configured:!!youtubeKey(channelId),fallback_configured:false,reason:"No active schedule item or enabled fallback."}),last_error:null});
     return;
   }
   if (existing?.itemId===item.id && existing.hls?.exitCode===null && existing.rtmp?.exitCode===null) return;
