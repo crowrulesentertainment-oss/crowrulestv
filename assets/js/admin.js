@@ -58,7 +58,16 @@ async function loadBroadcastStatus(){
  const {data,error}=await client.from("crtv_broadcast_state").select("channel_id,status,current_title,worker_id,worker_version,heartbeat_at,stream_checked_at,stream_ok,stream_detail,last_error").order("channel_id");
  if(error){target.innerHTML='<p class="message error">Broadcast telemetry tables are not ready. Apply the CrowRules TV 3.0 migration. '+esc(error.message)+'</p>';return;}
  const rows=data||[],byId=new Map(rows.map(x=>[x.channel_id,x]));
- target.innerHTML=channels.map(c=>{
+ const {data:preflightRows}=await client.from("crtv_broadcast_events").select("created_at,severity,message,details").eq("event_type","schedule_preflight").order("created_at",{ascending:false}).limit(1);
+ const latestPreflight=preflightRows?.[0];
+ let preflightHtml='<article class="channel-editor"><div class="channel-editor-head"><b>24-Hour Programming Preflight</b><span class="status">AWAITING WORKER CHECK</span></div><p class="muted">The worker publishes a preflight report after it starts and checks every five minutes.</p></article>';
+ if(latestPreflight){
+  const details=latestPreflight.details||{},issues=Array.isArray(details.issues)?details.issues:[];
+  const label=(details.error_count||0)+" errors · "+(details.warning_count||0)+" warnings";
+  preflightHtml='<article class="channel-editor"><div class="channel-editor-head"><b>24-Hour Programming Preflight</b><span class="'+(latestPreflight.severity==="error"?"message error":"status")+'">'+esc(label)+'</span></div><p class="muted">'+esc(latestPreflight.message)+' · Checked '+new Date(latestPreflight.created_at).toLocaleString()+' · '+esc(details.checked_items??0)+' scheduled items</p>'+
+   (issues.length?'<ul>'+issues.slice(0,12).map(issue=>'<li><b>'+esc(String(issue.severity||"").toUpperCase())+' · '+esc(issue.code)+'</b> — '+esc(issue.message)+' '+(issue.channel_id?"("+esc(issue.channel_id)+")":"")+'</li>').join("")+'</ul>':'<p class="muted">No preflight issues reported.</p>')+'</article>';
+ }
+ target.innerHTML=preflightHtml+channels.map(c=>{
   const s=byId.get(c.id),age=s?.heartbeat_at?Math.max(0,Math.floor((Date.now()-new Date(s.heartbeat_at).getTime())/1000)):null;
   const fresh=age!==null&&age<90;
   let detail={};try{detail=JSON.parse(s?.stream_detail||"{}");}catch{}
