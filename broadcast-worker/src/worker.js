@@ -59,8 +59,8 @@ function ffmpegArgs(input, output, hls=false, loop=false) {
   else args.push(output);
   return args;
 }
-function startFfmpeg(input, output, hls=false) {
-  const args=ffmpegArgs(input,output,hls);
+function startFfmpeg(input, output, hls=false, loop=false) {
+  const args=ffmpegArgs(input,output,hls,loop);
   const child=spawn("ffmpeg",args,{stdio:["ignore","ignore","pipe"]});
   child.stderr.on("data",b=>log("warn","ffmpeg",{tail:b.toString().trim().slice(-500)}));
   return child;
