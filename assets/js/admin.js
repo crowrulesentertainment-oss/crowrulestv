@@ -20,7 +20,7 @@ async function loadChannels(){
 async function saveChannel(event){
  const card=event.currentTarget.closest(".channel-editor"),id=card.dataset.id,payload={};
  card.querySelectorAll("[data-field]").forEach(el=>payload[el.dataset.field]=el.type==="checkbox"?el.checked:el.value.trim());
- if(payload.fallback_source_id&&!/^https:\\/\\//i.test(payload.fallback_source_id)){notice("Fallback source must be an HTTPS URL.","error");return;}
+ if(payload.fallback_source_id&&!/^https:\/\//i.test(payload.fallback_source_id)){notice("Fallback source must be an HTTPS URL.","error");return;}
  const {error}=await client.from("crtv_channels").update(payload).eq("id",id);
  if(error){notice("Could not save channel: "+error.message,"error");return;}
  notice("Channel saved successfully.","ok");await loadChannels();
