@@ -62,7 +62,7 @@ async function loadBroadcastStatus(){
  const latestPreflight=preflightRows?.[0];
  const {data:eventRows}=await client.from("crtv_broadcast_events").select("created_at,event_type,severity,message,channel_id").order("created_at",{ascending:false}).limit(12);
  const eventHtml='<article class="channel-editor"><div class="channel-editor-head"><b>Network Incident & Event Timeline</b><span class="status">'+(eventRows?.length||0)+' RECENT EVENTS</span></div>'+
-  ((eventRows||[]).map(ev=>'<p class="muted"><b>'+esc(String(ev.severity||"info").toUpperCase())+' · '+esc(ev.event_type)+'</b> '+(ev.channel_id?' · '+esc(ev.channel_id):'<br>'+esc(ev.message)+'<br>'+esc(new Date(ev.created_at).toLocaleString())+'</p>').join('')||'<p class="muted">No network events recorded yet.</p>')+'</article>';
+  ((eventRows||[]).map(ev=>'<p class="muted"><b>'+esc(String(ev.severity||"info").toUpperCase())+' · '+esc(ev.event_type)+'</b> '+(ev.channel_id?' · '+esc(ev.channel_id):'')+'<br>'+esc(ev.message)+'<br>'+esc(new Date(ev.created_at).toLocaleString())+'</p>').join('')||'<p class="muted">No network events recorded yet.</p>')+'</article>';
  let preflightHtml='<article class="channel-editor"><div class="channel-editor-head"><b>24-Hour Programming Preflight</b><span class="status">AWAITING WORKER CHECK</span></div><p class="muted">The worker publishes a preflight report after it starts and checks every five minutes.</p></article>';
  if(latestPreflight){
   const details=latestPreflight.details||{},issues=Array.isArray(details.issues)?details.issues:[];
