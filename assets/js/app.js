@@ -64,7 +64,7 @@
     const id = new URLSearchParams(location.search).get("id");
     const c = data.channels.find(x=>x.id===id);
     if(!c){return `${nav()}<main class="section"><div class="empty">Channel not found. <a class="text-link" href="live.html">Browse all channels ↗</a></div></main>${footer()}`;}
-    return `${nav()}<main class="page-wrap"><section class="player-layout"><div><div class="player-shell"><div class="player-frame">${player(c)}</div><div class="player-meta"><span class="eyebrow">CHANNEL ${esc(c.number)} · ${esc(c.genre)}</span><h1>${esc(c.name)}</h1><p>${esc(c.description)}</p>${c._randomPlaylist?'<div class="random-play-status"><span class="random-live-dot"></span><span><b>RANDOM PLAY ENABLED</b><small>Now drawing episodes from '+esc(c._randomPlaylist.title)+'. The next episode is selected automatically.</small></span></div>':""}</div></div><div class="player-actions"><button class="btn-secondary" id="favorite-current" type="button">♡ Add to favorites</button><a class="btn-secondary" href="live.html">← All channels</a><a class="btn-secondary" href="guide.html">View channel guide</a><span class="player-shortcut">Tip: use channel surf to jump between network channels.</span>${c.playlistId?`<a class="btn-secondary" href="https://www.youtube.com/playlist?list=${encodeURIComponent(c.playlistId)}" target="_blank" rel="noopener">Open YouTube playlist ↗</a>`:""}</div>${c.playlists?.length?`<section class="section channel-collections"><div class="section-head"><div><h2>Channel 003 · Series & Seasons</h2><p>Choose a Talk Radio season or the D&J Show collection.</p></div></div><div class="catalog-grid">${c.playlists.map((list,i)=>`<article class="catalog-card"><div class="catalog-copy"><span class="eyebrow">CHANNEL 003 · ${i<3?"TALK RADIO":"CROWRULES ORIGINALS"}</span><h3>${esc(list.title)}</h3><p>Watch this complete playlist on YouTube.</p><a class="text-link" href="https://www.youtube.com/playlist?list=${encodeURIComponent(list.id)}" target="_blank" rel="noopener">Watch playlist ↗</a></div></article>`).join("")}</div></section>`:""}</div><aside class="side-panel"><h3>CHANNEL SURF</h3><div id="channel-surf-controls" class="channel-surf-controls"></div>${data.channels.filter(x=>x.id!==c.id).map(x=>`<a class="now-row" href="${channelUrl(x.id)}"><span style="color:${x.accent};font-weight:800">${x.number}</span><span><b>${esc(x.name)}</b><small>${esc(x.genre)}</small></span></a>`).join("")}</aside></section></main>${footer()}`;
+    return `${nav()}<main class="page-wrap"><section class="player-layout"><div><div class="player-shell"><div class="player-frame">${player(c)}</div><div class="player-meta"><span class="eyebrow">CHANNEL ${esc(c.number)} · ${esc(c.genre)}</span><h1>${esc(c.name)}</h1><p>${esc(c.description)}</p>${c._randomPlaylist?'<div class="random-play-status"><span class="random-live-dot"></span><span><b>RANDOM PLAY ENABLED</b><small>Randomly drawing episodes across all '+c.playlists.length+' Channel 003 playlists. The next episode and playlist are selected automatically.</small></span></div>':""}</div></div><div class="player-actions"><button class="btn-secondary" id="favorite-current" type="button">♡ Add to favorites</button><a class="btn-secondary" href="live.html">← All channels</a><a class="btn-secondary" href="guide.html">View channel guide</a><span class="player-shortcut">Tip: use channel surf to jump between network channels.</span>${c.playlistId?`<a class="btn-secondary" href="https://www.youtube.com/playlist?list=${encodeURIComponent(c.playlistId)}" target="_blank" rel="noopener">Open YouTube playlist ↗</a>`:""}</div>${c.playlists?.length?`<section class="section channel-collections"><div class="section-head"><div><h2>Channel 003 · Series & Seasons</h2><p>Choose a Talk Radio season or the D&J Show collection.</p></div></div><div class="catalog-grid">${c.playlists.map((list,i)=>`<article class="catalog-card"><div class="catalog-copy"><span class="eyebrow">CHANNEL 003 · ${i<3?"TALK RADIO":"CROWRULES ORIGINALS"}</span><h3>${esc(list.title)}</h3><p>Watch this complete playlist on YouTube.</p><a class="text-link" href="https://www.youtube.com/playlist?list=${encodeURIComponent(list.id)}" target="_blank" rel="noopener">Watch playlist ↗</a></div></article>`).join("")}</div></section>`:""}</div><aside class="side-panel"><h3>CHANNEL SURF</h3><div id="channel-surf-controls" class="channel-surf-controls"></div>${data.channels.filter(x=>x.id!==c.id).map(x=>`<a class="now-row" href="${channelUrl(x.id)}"><span style="color:${x.accent};font-weight:800">${x.number}</span><span><b>${esc(x.name)}</b><small>${esc(x.genre)}</small></span></a>`).join("")}</aside></section></main>${footer()}`;
   };
   const render = () => {
     const app=$("#app");
@@ -96,27 +96,43 @@
     const randomFrame=$("#crtv-random-player");
     if(randomFrame){
       const startRandomPlayback=()=>{
-        if(!window.YT?.Player){return;}
-        if(randomFrame.dataset.apiStarted==="1")return;
+        if(!window.YT?.Player||randomFrame.dataset.apiStarted==="1")return;
         randomFrame.dataset.apiStarted="1";
-        let ytPlayer;
+        const collections=(current?.playlists||[]).filter(item=>item?.id);
+        if(!collections.length)return;
+        let ytPlayer,lastVideoId="",lastCollectionId="";
+        let requestNumber=0;
         const chooseRandomEpisode=()=>{
-          const playlist=ytPlayer?.getPlaylist?.()||[];
-          if(!playlist.length)return false;
-          const currentIndex=ytPlayer.getPlaylistIndex?.()??-1;
-          let nextIndex=Math.floor(Math.random()*playlist.length);
-          if(playlist.length>1&&nextIndex===currentIndex)nextIndex=(nextIndex+1+Math.floor(Math.random()*(playlist.length-1)))%playlist.length;
-          ytPlayer.playVideoAt(nextIndex);
-          return true;
+          if(!ytPlayer)return;
+          const request=++requestNumber;
+          let choices=collections;
+          if(collections.length>1&&lastCollectionId)choices=collections.filter(item=>item.id!==lastCollectionId);
+          const selected=choices[Math.floor(Math.random()*choices.length)]||collections[0];
+          lastCollectionId=selected.id;
+          ytPlayer.cuePlaylist({listType:"playlist",list:selected.id,index:0});
+          let attempts=0;
+          const selectFromLoadedPlaylist=()=>{
+            if(request!==requestNumber)return;
+            const videos=ytPlayer.getPlaylist?.()||[];
+            if(!videos.length){
+              attempts++;
+              if(attempts<30)window.setTimeout(selectFromLoadedPlaylist,400);
+              return;
+            }
+            let index=Math.floor(Math.random()*videos.length);
+            if(videos.length>1&&videos[index]===lastVideoId){
+              index=(index+1+Math.floor(Math.random()*(videos.length-1)))%videos.length;
+            }
+            lastVideoId=videos[index]||"";
+            ytPlayer.playVideoAt(index);
+          };
+          selectFromLoadedPlaylist();
         };
         ytPlayer=new window.YT.Player(randomFrame,{events:{
-          onReady:event=>{
-            const poll=()=>{if(chooseRandomEpisode())return;attempts++;if(attempts<24)window.setTimeout(poll,350);};
-            let attempts=0;
-            event.target.setShuffle(true);
-            poll();
-          },
-          onStateChange:event=>{if(event.data===window.YT.PlayerState.ENDED)chooseRandomEpisode();}
+          onReady:()=>chooseRandomEpisode(),
+          onStateChange:event=>{
+            if(event.data===window.YT.PlayerState.ENDED)chooseRandomEpisode();
+          }
         }});
       };
       if(window.YT?.Player)startRandomPlayback();
