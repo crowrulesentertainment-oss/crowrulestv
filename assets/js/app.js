@@ -46,7 +46,9 @@
         if(p){
           const live=new Date(p.starts_at)<=now&&new Date(p.ends_at)>now;
           const time=fmt(p.starts_at)+" – "+fmt(p.ends_at);
-          return `<div class="guide-cell guide-program ${live?"current":""}"><a class="guide-program-link" href="${channelUrl(c.id)}"><span class="guide-time">${live?"● ON NOW":time}</span><strong>${esc(p.title)}</strong><small>${live?"Currently scheduled": "Scheduled programming"} · Watch channel ↗</small></a></div>`;
+          const runtime=Number(p.duration_seconds)>0?(()=>{const n=Number(p.duration_seconds),h=Math.floor(n/3600),m=Math.floor((n%3600)/60),s=n%60;return h?h+"h "+m+"m":m+"m "+String(s).padStart(2,"0")+"s";})():"Runtime pending";
+          const episode=p.video_id?`<a class="guide-playlist-link" href="https://www.youtube.com/watch?v=${encodeURIComponent(p.video_id)}" target="_blank" rel="noopener">Watch episode ↗</a>`:"";
+          return `<div class="guide-cell guide-program ${live?"current":""}"><a class="guide-program-link" href="${channelUrl(c.id)}"><span class="guide-time">${live?"● ON NOW":time}</span><strong>${esc(p.title)}</strong><small>${live?"Currently scheduled": "Scheduled programming"} · ${esc(runtime)}</small></a>${episode}</div>`;
         }
         const collection=collections[i]||collections[0];
         if(collection){
