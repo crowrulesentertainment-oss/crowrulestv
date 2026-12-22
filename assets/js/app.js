@@ -61,7 +61,11 @@
   const channelPage = () => {
     const id = new URLSearchParams(location.search).get("id");
     const c = data.channels.find(x=>x.id===id);
-    if(!c){return `${nav()}<main class="section"><div class="empty">Channel not found. <a class="text-link" href="live.html">Browse all channels ↗</a></div></main>${footer()}`;}
+    if(!id){
+      const cards=data.channels.map(ch=>`<a class="mission-channel-card" href="${channelUrl(ch.id)}"><div class="mission-channel-art" style="--art:url('${esc(ch.art)}')"><span>CHANNEL ${esc(ch.number)}</span><b class="mission-channel-state ${ch.broadcastStatus==="on_air"?"on-air":ch.broadcastStatus==="fallback"?"fallback":""}">${esc(ch.status||"AVAILABLE")}</b></div><div class="mission-channel-copy"><h3>${esc(ch.name)}</h3><p>${esc(ch.genre)} · ${esc(ch.description)}</p><small>${(ch.playlists||[]).length} connected playlist collection${(ch.playlists||[]).length===1?"":"s"} · ${ch.currentProgram?"Program scheduled now":"View channel schedule"}</small><span>OPEN CHANNEL ↗</span></div></a>`).join("");
+      return `${nav()}<main class="page-wrap"><section class="channel-directory-hero"><span class="eyebrow">CROWRULES TV · NETWORK MISSION CONTROL</span><h1>CHANNEL DIRECTORY</h1><p>Every active channel, playlist collection and published program is loaded from the network control room.</p><div class="channel-directory-stats"><div><b>${data.channels.length}</b><span>ACTIVE CHANNELS</span></div><div><b>${data.channels.reduce((n,ch)=>n+(ch.playlists||[]).length,0)}</b><span>PLAYLIST COLLECTIONS</span></div><div><b>${data.schedule?.length||0}</b><span>PUBLISHED PROGRAMS</span></div></div></section><section class="section"><div class="section-head"><div><h2>ALL CHANNELS</h2><p>Choose a channel to watch its current source, view its published schedule and browse its connected collections.</p></div><a class="btn-secondary" href="admin/index.html">Network Mission Control ↗</a></div><div class="mission-channel-grid">${cards||'<div class="empty">No active channels are currently published in Mission Control.</div>'}</div></section></main>${footer()}`;
+    }
+    if(!c){return `${nav()}<main class="section"><div class="empty">Channel not found. <a class="text-link" href="channel.html">Browse the channel directory ↗</a></div></main>${footer()}`;}
     const now=Date.now();
     const schedule=(data.schedule||[]).filter(p=>p.channel_id===c.id).sort((a,b)=>new Date(a.starts_at)-new Date(b.starts_at));
     const current=schedule.find(p=>new Date(p.starts_at).getTime()<=now&&new Date(p.ends_at).getTime()>now);
