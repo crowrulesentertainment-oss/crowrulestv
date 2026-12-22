@@ -512,7 +512,7 @@ async function fetchPlaylistVideoRuntime(videoId){
 async function generatePlaylistGuide(){
  const button=$("#generate-playlist-guide"),startInput=$("#playlist-guide-start"),daysInput=$("#playlist-guide-days");
  if(!button||button.disabled)return;
- const start=new Date(startInput.value),days=Math.max(1,Math.min(14,Number(daysInput.value)||7));
+ const start=new Date(startInput.value),days=Math.max(1,Math.min(365,Number(daysInput.value)||7));
  if(!startInput.value||Number.isNaN(start.getTime())){notice("Choose a valid schedule start time.","error");return;}
  const horizon=new Date(start.getTime()+days*86400000),targets=channels.filter(c=>c.is_active!==false&&(c.playlists?.length||c.playlist_id));
  if(!targets.length){notice("No active channels have YouTube playlists saved. Add playlists in Channel Management first.","error");return;}
@@ -547,7 +547,7 @@ async function generatePlaylistGuide(){
    }
    if(!resolved.length){report.push("CH "+ch.channel_number+": no videos had a verified runtime.");continue;}
    let cursor=start.getTime(),index=0,count=0;
-   while(cursor<horizon.getTime()&&count<1500){
+   while(cursor<horizon.getTime()&&count<20000){
     const video=resolved[index%resolved.length],end=cursor+video.seconds*1000;
     if(end>horizon.getTime())break;
     allInserts.push({channel_id:ch.id,title:video.title.slice(0,120),description:"Automatically scheduled from "+video.playlistTitle+" · Playlist rotation repeats in order.",video_id:video.id,duration_seconds:video.seconds,starts_at:new Date(cursor).toISOString(),ends_at:new Date(end).toISOString(),is_published:true,is_featured:false});
