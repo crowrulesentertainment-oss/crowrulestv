@@ -28,17 +28,30 @@
   };
   const live = () => `${nav()}<main class="page-wrap"><section class="rail-section live-directory"><div class="rail-heading"><div><h2>All Channels</h2><p>Six free channels. One universe of programming.</p></div><span class="pluto-kicker">CROWRULES TV</span></div><div class="live-tools"><input id="channel-search" type="search" placeholder="Search channels, shows or genres…" aria-label="Search channels"><select id="genre-filter" aria-label="Filter channels by genre"><option value="all">All genres</option>${[...new Set(data.channels.map(c=>c.genre))].map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join("")}</select><button class="filter-chip active" id="favorites-filter" type="button">♡ Favorites</button></div><div class="channel-grid" id="live-channel-grid">${data.channels.map(card).join("")}</div><p class="live-count" id="live-count">Showing ${data.channels.length} channels</p></section></main>${footer()}`;
   const guide = () => {
-    const hasSchedule=Array.isArray(data.schedule)&&data.schedule.length>0;
-    const headers=["UPCOMING 1","UPCOMING 2","UPCOMING 3","UPCOMING 4"];
+    const now=new Date();
+    const published=Array.isArray(data.schedule)?data.schedule.slice().sort((a,b)=>new Date(a.starts_at)-new Date(b.starts_at)):[];
+    const hasSchedule=published.length>0;
+    const fmt=(value,options={hour:"numeric",minute:"2-digit"})=>{const d=new Date(value);return Number.isNaN(d.getTime())?"Time TBA":d.toLocaleString([],options);};
     const rows=data.channels.map(c=>{
-      const entries=(data.schedule||[]).filter(p=>p.channel_id===c.id).slice(0,4);
-      const cells=hasSchedule?headers.map((_,i)=>{
-        const p=entries[i];
-        return p?`<div class="guide-cell guide-program"><strong>${esc(p.title)}</strong><small>${new Date(p.starts_at).toLocaleString()} – ${new Date(p.ends_at).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})}</small></div>`:'<div class="guide-cell guide-program"><small>No published program</small></div>';
-      }).join(""):[0,1,2,3].map(n=>`<div class="guide-cell guide-program ${n===3?"current":""}"><strong>${esc(n===3?c.name+" · Featured":n===0?"Network Showcase":n===1?c.genre+" Stories":"Community Spotlight")}</strong><small>${n===3?"Starter guide preview":"Illustrative programming block"}</small></div>`).join("");
-      return `<div class="guide-row"><div class="guide-cell guide-channel"><b>${esc(c.number)}</b><span>${esc(c.name)}</span></div>${cells}</div>`;
+      const scheduled=published.filter(p=>p.channel_id===c.id).slice(0,4);
+      const collections=(data.programs||[]).filter(p=>p.channelId===c.id);
+      const cells=Array.from({length:4},(_,i)=>{
+        const p=scheduled[i];
+        if(p){
+          const live=new Date(p.starts_at)<=now&&new Date(p.ends_at)>now;
+          const time=fmt(p.starts_at)+" – "+fmt(p.ends_at);
+          return `<div class="guide-cell guide-program ${live?"current":""}"><a class="guide-program-link" href="${channelUrl(c.id)}"><span class="guide-time">${live?"● ON NOW":time}</span><strong>${esc(p.title)}</strong><small>${live?"Currently scheduled": "Scheduled programming"} · Watch channel ↗</small></a></div>`;
+        }
+        const collection=collections[i]||collections[0];
+        if(collection){
+          return `<div class="guide-cell guide-program"><a class="guide-program-link" href="${channelUrl(c.id)}"><span class="guide-time">${esc(collection.type||"CHANNEL FEATURE")}</span><strong>${esc(collection.title)}</strong><small>Channel collection · Open channel ↗</small></a>${collection.playlistId?`<a class="guide-playlist-link" href="https://www.youtube.com/playlist?list=${encodeURIComponent(collection.playlistId)}" target="_blank" rel="noopener">Play playlist ↗</a>`:""}</div>`;
+        }
+        return '<div class="guide-cell guide-program"><span class="guide-time">PROGRAMMING</span><strong>Coming soon</strong><small>Channel lineup is being prepared.</small></div>';
+      }).join("");
+      return `<div class="guide-row"><div class="guide-cell guide-channel"><b>${esc(c.number)}</b><a href="${channelUrl(c.id)}"><span>${esc(c.name)}</span><small>View channel ↗</small></a></div>${cells}</div>`;
     }).join("");
-    return `${nav()}<main class="page-wrap"><section class="section"><div class="section-head"><div><h2>Channel Guide</h2><p>${hasSchedule?"Published schedule entries from Network Mission Control. Times are shown in your local time zone.":"Starter programming preview. Connect Supabase and publish schedule entries in Network Mission Control to show the live guide."}</p></div></div></section><div class="guide-wrap"><div class="guide"><div class="guide-row guide-head"><div class="guide-cell">CHANNEL</div>${headers.map(t=>`<div class="guide-cell">${t}</div>`).join("")}</div>${rows}</div></div><div class="notice">The guide is a schedule display only. A true 24/7 linear broadcast requires a separate continuous playout and streaming source.</div></main>${footer()}`;
+    const timeLabels=hasSchedule?["SCHEDULE 1","SCHEDULE 2","SCHEDULE 3","SCHEDULE 4"]:["FEATURED 1","FEATURED 2","FEATURED 3","FEATURED 4"];
+    return `${nav()}<main class="page-wrap"><section class="section"><div class="section-head"><div><h2>Channel Guide</h2><p>${hasSchedule?"Published programming from Network Mission Control, shown in your local time zone. Select any channel or program to open its watch page.":"Your channel-by-channel programming directory. Each listing connects directly to its channel and available playlist. Published broadcast times will appear here when added in Mission Control."}</p></div><a class="btn-secondary" href="live.html">Browse all channels ↗</a></div></section><div class="guide-wrap"><div class="guide"><div class="guide-row guide-head"><div class="guide-cell">CHANNEL</div>${timeLabels.map(t=>`<div class="guide-cell">${t}</div>`).join("")}</div>${rows}</div></div><div class="notice">${hasSchedule?"Schedule times are supplied by published Network Mission Control entries.":"Playlist collections are linked for discovery; they are not represented as scheduled broadcast times."} A continuous 24/7 channel still requires an active playout and streaming source.</div></main>${footer()}`;
   };
   const ondemand = () => `${nav()}<main class="page-wrap"><section class="section"><div class="section-head"><div><h2>On Demand</h2><p>Browse the network's channel destinations and featured series.</p></div></div><div class="catalog-grid">${data.programs.map(p=>{const c=channel(p.channelId);return `<article class="catalog-card"><a href="${channelUrl(c.id)}"><img src="${esc(p.image)}" alt="${esc(p.title)}" loading="lazy"><div class="catalog-copy"><span class="eyebrow">${esc(c.number)} · ${esc(c.name)}</span><h3>${esc(p.title)}</h3><p>${esc(p.description)}</p><span class="text-link">Watch on CrowRules TV ↗</span></div></a>${p.playlistId?`<div class="catalog-copy"><a class="text-link" href="https://www.youtube.com/playlist?list=${encodeURIComponent(p.playlistId)}" target="_blank" rel="noopener">Open full YouTube playlist ↗</a></div>`:""}</article>`;}).join("")}</div></section></main>${footer()}`;
   const channelPage = () => {
