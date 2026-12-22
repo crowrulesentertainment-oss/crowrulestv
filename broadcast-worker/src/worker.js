@@ -22,6 +22,7 @@ const version = "3.0.0";
 const root = process.env.PLAYOUT_DIR || "/tmp/crtv-playout";
 const pollMs = Number(process.env.POLL_INTERVAL_MS || 10000);
 const states = new Map();
+const uploadedSegments = new Map();
 let stopping = false;
 
 const log = (level, message, details={}) => console[level === "error" ? "error" : "log"](JSON.stringify({at:new Date().toISOString(),level,message,...details}));
@@ -88,7 +89,7 @@ async function clearChannel(channelId) {
   await stopProcess(state.hls);
   await stopProcess(state.rtmp);
   if (state.publisher) clearInterval(state.publisher);
-  states.delete(channelId);
+  states.delete(channelId);\n  uploadedSegments.delete(state.dir);
 }
 async function launch(channel, item, isFallback=false) {
   const channelId=channel.id;
@@ -107,7 +108,7 @@ async function launch(channel, item, isFallback=false) {
     if(current.active && !stopping) log("error","ffmpeg process exited",{channelId,name,code});
   };
   hls.once("exit",onExit("hls")); rtmp.once("exit",onExit("youtube"));
-  current.publisher=setInterval(()=>publishHls(channelId,dir).catch(e=>log("error","R2 upload failed",{channelId,error:e.message})),3000);
+  current.publishBusy=false;\n  current.r2Error=null;\n  current.publish=async()=>{if(current.publishBusy)return;current.publishBusy=true;try{await publishHls(channelId,dir);current.r2Error=null;}catch(e){current.r2Error=e.message;log("error","R2 upload failed",{channelId,error:e.message});}finally{current.publishBusy=false;}};\n  await current.publish();\n  current.publisher=setInterval(current.publish,4000);
   await record(channelId,{
     status:"starting",current_playout_id:item.id || null,current_title:item.title,
     stream_checked_at:new Date().toISOString(),stream_ok:null,
