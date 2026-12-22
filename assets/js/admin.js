@@ -393,6 +393,7 @@ async function loadAnalytics(){
    client.from("crtv_viewer_count_samples").delete().lt("sample_at",retentionCutoff)
   ]).then(results=>results.forEach(result=>{if(result.error)console.warn("Viewer analytics retention cleanup failed:",result.error.message);}));
  }
+ if(requestId!==analyticsRequestId)return;
  lastAudienceExport={channels:channels.map(c=>{const current=activeSessions.filter(x=>x.channel_id===c.id).length;const samples=(viewerSamples||[]).filter(x=>x.channel_id===c.id);return {channel_number:c.channel_number,channel:c.name,current_viewers:current,peak_viewers:samples.length?Math.max(...samples.map(x=>Number(x.peak_viewers)||0)):0,sessions:viewerSessions.filter(x=>x.channel_id===c.id).length,estimated_watch_hours:(samples.reduce((sum,x)=>sum+(Number(x.viewer_minutes)||0),0)/60).toFixed(2)};})};
  renderAnalytics({programs:p.data||[],events:e.data||[],queue:q.data||[],states:s.data||[],viewerSessions,activeSessions,viewerSamples:viewerSamples||[],days});
  host.dataset.loaded="true";const updated=$("#analytics-updated");if(updated)updated.textContent="Updated "+new Date().toLocaleTimeString();
