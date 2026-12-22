@@ -10,16 +10,26 @@ create table if not exists public.crtv_channel_fallbacks (
   constraint crtv_fallback_https check (source_url ~* '^https://')
 );
 
-insert into public.crtv_channel_fallbacks(channel_id,source_type,source_url,enabled)
-select id,fallback_source_type,fallback_source_id,fallback_enabled
-from public.crtv_channels
-where fallback_source_type in ('direct_media','live_input')
-  and fallback_source_id ~* '^https://'
-on conflict (channel_id) do update set
-  source_type=excluded.source_type,
-  source_url=excluded.source_url,
-  enabled=excluded.enabled,
-  updated_at=now();
+do $
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema='public' and table_name='crtv_channels' and column_name='fallback_source_type'
+  ) then
+    execute $migration$
+      insert into public.crtv_channel_fallbacks(channel_id,source_type,source_url,enabled)
+      select id,fallback_source_type,fallback_source_id,fallback_enabled
+      from public.crtv_channels
+      where fallback_source_type in ('direct_media','live_input')
+        and fallback_source_id ~* '^https://'
+      on conflict (channel_id) do update set
+        source_type=excluded.source_type,
+        source_url=excluded.source_url,
+        enabled=excluded.enabled,
+        updated_at=now()
+    $migration$;
+  end if;
+end $;
 
 alter table public.crtv_channel_fallbacks enable row level security;
 revoke all on public.crtv_channel_fallbacks from anon;
