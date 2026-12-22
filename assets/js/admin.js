@@ -329,9 +329,20 @@ async function loadBroadcastStatus(){
   return '<article class="channel-editor"><div class="channel-editor-head"><b>CH '+esc(c.channel_number)+' · '+esc(c.name)+'</b><span class="'+tone+'">'+esc(status)+'</span></div><p class="muted">'+(s?.current_title?'Now: '+esc(s.current_title)+' · ':'')+esc(stream)+(age!==null?' · Heartbeat '+age+'s ago':' · No worker heartbeat')+(s?.worker_id?' · Worker '+esc(s.worker_id):'')+(s?.worker_version?' · v'+esc(s.worker_version):'')+'</p><p class="muted">YouTube key: '+esc(keyState)+' · Output: '+esc(yt)+'<br>Website HLS process: '+esc(detail.hls_process||detail.hls||'Not started')+' · R2: '+esc(r2)+(detail.hls_url?'<br><a href="'+esc(detail.hls_url)+'" target="_blank" rel="noopener">Open public HLS manifest ↗</a>':'')+'</p>'+(s?.last_error?'<p class="message error">'+esc(s.last_error)+'</p>':'')+'</article>';
  }).join("")||'<p class="muted">No channels configured.</p>';
 }
-function renderAnalytics({programs,events,queue,states,days}){
+function renderAnalytics({programs,events,queue,states,viewerSessions=[],viewerSamples=[],days}){
  const host=$("#analytics-content");if(!host)return;
- const now=Date.now(),cutoff=now-days*86400000;
+ const now=Date.now(),cutoff=now-days*86400000,activeCutoff=now-75000;
+ const activeSessions=(viewerSessions||[]).filter(x=>new Date(x.last_seen_at).getTime()>=activeCutoff);
+ const totalSessions=(viewerSessions||[]).filter(x=>new Date(x.started_at).getTime()>=cutoff);
+ const currentTotal=activeSessions.length;
+ const currentChannels=channels.filter(c=>activeSessions.some(x=>x.channel_id===c.id)).length;
+ const totalWatchMinutes=totalSessions.reduce((sum,x)=>sum+Math.max(0,(new Date(x.last_seen_at).getTime()-new Date(x.started_at).getTime())/60000),0);
+ const viewerBins=Array.from({length:days===7?7:14},(_,i)=>{const span=days/(days===7?7:14),start=cutoff+i*span*86400000,end=start+span*86400000;const rows=(viewerSamples||[]).filter(x=>new Date(x.sample_at).getTime()>=start&&new Date(x.sample_at).getTime()<end);return {label:new Date(start).toLocaleDateString([],{month:"short",day:"numeric"}),peak:rows.reduce((m,x)=>Math.max(m,Number(x.viewer_count)||0),0)};});
+ const viewerMax=Math.max(1,...viewerBins.map(x=>x.peak));
+ const viewerBars=viewerBins.map(x=>'<div class="analytics-bar-col"><b>'+x.peak+'</b><i style="height:'+Math.max(3,x.peak/viewerMax*100)+'%"></i><small>'+esc(x.label)+'</small></div>').join("");
+ const viewerRows=channels.map(c=>{const current=activeSessions.filter(x=>x.channel_id===c.id).length;const samples=(viewerSamples||[]).filter(x=>x.channel_id===c.id);const peak=samples.length?Math.max(...samples.map(x=>Number(x.viewer_count)||0)):null;const sessions=totalSessions.filter(x=>x.channel_id===c.id).length;const minutes=totalSessions.filter(x=>x.channel_id===c.id).reduce((sum,x)=>sum+Math.max(0,(new Date(x.last_seen_at).getTime()-new Date(x.started_at).getTime())/60000),0);return '<tr><td><b>CH '+esc(c.channel_number)+' · '+esc(c.name)+'</b></td><td><span class="viewer-live-count">'+current+'</span></td><td>'+(peak===null?'Collecting':peak)+'</td><td>'+sessions+'</td><td>'+((minutes/60).toFixed(1))+'h</td></tr>';}).join("");
+ const audienceHtml='<section class="audience-dashboard"><div class="audience-heading"><div><span class="audience-kicker">LIVE AUDIENCE INTELLIGENCE</span><h3>Current Viewers by Channel</h3><p>Active channel-player sessions · updates every 15 seconds · inactive tabs expire after 75 seconds.</p></div><span class="audience-live-indicator"><i></i> LIVE COUNTS</span></div><div class="analytics-kpis audience-kpis"><article><small>CURRENT VIEWERS</small><b>'+currentTotal+'</b><span>Across all channels</span></article><article><small>CHANNELS WITH VIEWERS</small><b>'+currentChannels+'</b><span>Out of '+channels.length+' channels</span></article><article><small>VIEWING SESSIONS</small><b>'+totalSessions.length+'</b><span>Started in last '+days+' days</span></article><article><small>EST. WATCH TIME</small><b>'+(totalWatchMinutes/60).toFixed(1)+'h</b><span>Heartbeat-based estimate</span></article></div><div class="analytics-grid"><section class="analytics-card"><h3>Audience by channel</h3><p class="muted">Live session counts and selected-period audience activity.</p><div class="analytics-table-wrap"><table class="analytics-table"><thead><tr><th>CHANNEL</th><th>NOW</th><th>PEAK</th><th>SESSIONS</th><th>WATCH TIME</th></tr></thead><tbody>'+viewerRows+'</tbody></table></div></section><section class="analytics-card"><h3>Concurrent viewer trend</h3><p class="muted">Peak sampled concurrent viewers by day · historical tracking begins with this upgrade.</p><div class="analytics-bars">'+viewerBars+'</div></section></div><p class="muted analytics-foot">Counts represent active browser sessions with the channel player page open, not independently verified YouTube playback. One tab counts as one session. Viewer sessions are pseudonymous; no name, email, IP address or account profile is collected.</p></section>';
+
  const recent=(programs||[]).filter(p=>new Date(p.starts_at).getTime()>=cutoff&&new Date(p.starts_at).getTime()<=now);
  const published=recent.filter(p=>p.is_published);
  const hours=published.reduce((n,p)=>n+Math.max(0,(Math.min(now,new Date(p.ends_at).getTime())-Math.max(cutoff,new Date(p.starts_at).getTime()))/3600000),0);
@@ -343,21 +354,30 @@ function renderAnalytics({programs,events,queue,states,days}){
  const max=Math.max(1,...dayRows.map(x=>x.count));
  const bars=dayRows.map(x=>'<div class="analytics-bar-col"><b>'+x.count+'</b><i style="height:'+Math.max(4,x.count/max*100)+'%"></i><small>'+esc(x.label)+'</small></div>').join("");
  const channelRows=channels.map(c=>{const items=published.filter(p=>p.channel_id===c.id),mins=items.reduce((n,p)=>n+Math.max(0,(Math.min(now,new Date(p.ends_at).getTime())-Math.max(cutoff,new Date(p.starts_at).getTime()))/60000),0);return '<tr><td>CH '+esc(c.channel_number)+' · '+esc(c.name)+'</td><td>'+items.length+'</td><td>'+Math.round(mins/60)+'h '+(mins%60)+'m</td></tr>';}).join("");
- host.innerHTML='<div class="analytics-kpis"><article><small>PUBLISHED PROGRAMS</small><b>'+published.length+'</b><span>Started in selected period</span></article><article><small>PROGRAMMING HOURS</small><b>'+hours.toFixed(1)+'h</b><span>Published airtime elapsed</span></article><article><small>HEALTHY LIVE CHANNELS</small><b>'+live+' / '+channels.filter(c=>c.is_active!==false).length+'</b><span>Fresh worker heartbeat</span></article><article><small>ACTIVE PLAYOUT ITEMS</small><b>'+enabled+'</b><span>Enabled and not yet ended</span></article><article><small>ERROR EVENTS</small><b>'+errorEvents+'</b><span>Latest '+events.length+' events loaded</span></article></div><div class="analytics-grid"><section class="analytics-card"><h3>Publishing activity</h3><p class="muted">Published program starts by day · '+days+' day window</p><div class="analytics-bars">'+bars+'</div></section><section class="analytics-card"><h3>Channel programming</h3><p class="muted">Published schedule entries and elapsed airtime</p><div class="analytics-table-wrap"><table class="analytics-table"><thead><tr><th>CHANNEL</th><th>PROGRAMS</th><th>AIRTIME</th></tr></thead><tbody>'+channelRows+'</tbody></table></div></section></div><p class="muted analytics-foot">Operational analytics from schedule, playout, heartbeat and event records. Audience views, unique viewers and watch time require a viewer-analytics provider.</p>';
+ host.innerHTML=audienceHtml+'<div class="analytics-kpis"><article><small>PUBLISHED PROGRAMS</small><b>'+published.length+'</b><span>Started in selected period</span></article><article><small>PROGRAMMING HOURS</small><b>'+hours.toFixed(1)+'h</b><span>Published airtime elapsed</span></article><article><small>HEALTHY LIVE CHANNELS</small><b>'+live+' / '+channels.filter(c=>c.is_active!==false).length+'</b><span>Fresh worker heartbeat</span></article><article><small>ACTIVE PLAYOUT ITEMS</small><b>'+enabled+'</b><span>Enabled and not yet ended</span></article><article><small>ERROR EVENTS</small><b>'+errorEvents+'</b><span>Latest '+events.length+' events loaded</span></article></div><div class="analytics-grid"><section class="analytics-card"><h3>Publishing activity</h3><p class="muted">Published program starts by day · '+days+' day window</p><div class="analytics-bars">'+bars+'</div></section><section class="analytics-card"><h3>Channel programming</h3><p class="muted">Published schedule entries and elapsed airtime</p><div class="analytics-table-wrap"><table class="analytics-table"><thead><tr><th>CHANNEL</th><th>PROGRAMS</th><th>AIRTIME</th></tr></thead><tbody>'+channelRows+'</tbody></table></div></section></div><p class="muted analytics-foot">Operational analytics from schedule, playout, heartbeat and event records. Audience views, unique viewers and watch time require a viewer-analytics provider.</p>';
 }
 async function loadAnalytics(){
  const host=$("#analytics-content");if(!host||!client)return;
  host.innerHTML='<p class="muted">Collecting network analytics…</p>';
  const days=Number($("#analytics-range")?.value)||30,cutoff=new Date(Date.now()-days*86400000).toISOString();
- const [p,e,q,s]=await Promise.all([
+ const [p,e,q,s,v]=await Promise.all([
   client.from("crtv_programs").select("id,channel_id,starts_at,ends_at,is_published").gte("starts_at",cutoff).order("starts_at",{ascending:false}).limit(1000),
   client.from("crtv_broadcast_events").select("severity,event_type,created_at").gte("created_at",cutoff).order("created_at",{ascending:false}).limit(500),
   client.from("crtv_playout_schedule").select("id,enabled,ends_at").gte("ends_at",new Date().toISOString()).limit(500),
-  client.from("crtv_broadcast_state").select("channel_id,status,heartbeat_at")
+  client.from("crtv_broadcast_state").select("channel_id,status,heartbeat_at"),
+  client.from("crtv_viewer_sessions").select("session_id,channel_id,started_at,last_seen_at").order("started_at",{ascending:false}).limit(10000)
  ]);
- const failure=[p,e,q,s].find(x=>x.error);
+ const failure=[p,e,q,s,v].find(x=>x.error);
  if(failure){host.innerHTML='<p class="message error">Analytics could not load: '+esc(failure.error.message)+'</p>';return;}
- renderAnalytics({programs:p.data||[],events:e.data||[],queue:q.data||[],states:s.data||[],days});
+ const viewerSessions=v.data||[],nowMs=Date.now(),activeCutoff=nowMs-75000;
+ const activeCounts=new Map(channels.map(c=>[c.id,0]));
+ viewerSessions.forEach(session=>{if(new Date(session.last_seen_at).getTime()>=activeCutoff)activeCounts.set(session.channel_id,(activeCounts.get(session.channel_id)||0)+1);});
+ const sampleAt=new Date(Math.floor(nowMs/60000)*60000).toISOString();
+ const snapshots=channels.map(c=>({channel_id:c.id,sample_at:sampleAt,viewer_count:activeCounts.get(c.id)||0}));
+ if(snapshots.length){const {error:sampleError}=await client.from("crtv_viewer_count_samples").upsert(snapshots,{onConflict:"channel_id,sample_at",ignoreDuplicates:true});if(sampleError)console.warn("Viewer count snapshot could not be saved:",sampleError.message);}
+ const {data:viewerSamples,error:viewerSampleError}=await client.from("crtv_viewer_count_samples").select("channel_id,sample_at,viewer_count").gte("sample_at",cutoff).order("sample_at",{ascending:true}).limit(20000);
+ if(viewerSampleError)console.warn("Viewer history could not be loaded:",viewerSampleError.message);
+ renderAnalytics({programs:p.data||[],events:e.data||[],queue:q.data||[],states:s.data||[],viewerSessions,viewerSamples:viewerSamples||[],days});
 }
 function renderPerformance({samples,events,incidents,states,days}){
  const host=$("#performance-content");if(!host)return;
