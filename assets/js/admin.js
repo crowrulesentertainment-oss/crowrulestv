@@ -446,7 +446,7 @@ async function enter(user){
  showDashboard(true);startAudienceRealtime();notice("Authenticated as "+user.email+".","ok");
  try{await loadChannels();await loadHeroBanners();await loadPrograms();await loadPlayout();await loadBroadcastStatus();await loadAnalytics();await loadPerformance();}catch(e){notice("Database setup required: "+e.message+". Apply supabase/schema.sql plus both CrowRules TV 3.0 migrations, then check Data API access.","error");}
  if(broadcastRefreshTimer)clearInterval(broadcastRefreshTimer);
- broadcastRefreshTimer=setInterval(async()=>{if(broadcastRefreshBusy||!client)return;broadcastRefreshBusy=true;try{await loadBroadcastStatus();await loadAnalytics();await loadPerformance();}catch(e){console.warn("Mission Control refresh failed:",e.message);}finally{broadcastRefreshBusy=false;}},5000);
+ broadcastRefreshTimer=setInterval(async()=>{if(broadcastRefreshBusy||!client)return;broadcastRefreshBusy=true;try{await loadBroadcastStatus();await loadAnalytics();await loadPerformance();}catch(e){console.warn("Mission Control refresh failed:",e.message);}finally{broadcastRefreshBusy=false;}},15000);
 }
 function parseYouTubeVideoId(value){
  const raw=String(value||"").trim();
