@@ -1,0 +1,48 @@
+(() => {
+"use strict";
+const cfg=window.CR_SUPABASE_CONFIG||{};
+const $=s=>document.querySelector(s);
+const notice=(msg,type="")=>{const n=$("#notice");n.textContent=msg;n.className="message "+type;n.classList.remove("hidden");};
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let client=null,channels=[];
+const allowed=user=>["network_admin","network_owner"].includes(user?.app_metadata?.role);
+const showDashboard=on=>{$("#login-panel").classList.toggle("hidden",on);$("#dashboard").classList.toggle("hidden",!on);};
+async function loadChannels(){
+ const {data,error}=await client.from("crtv_channels").select("*").order("channel_number");
+ if(error)throw error;channels=data||[];
+ $("#stat-channels").textContent=channels.length;
+ $("#stat-playlists").textContent=channels.filter(c=>c.playlist_id).length;
+ $("#program-channel").innerHTML=channels.map(c=>`<option value="${esc(c.id)}">${esc(c.channel_number)} · ${esc(c.name)}</option>`).join("");
+ $("#channels-list").innerHTML=channels.map(c=>`<article class="channel-editor" data-id="${esc(c.id)}"><div class="channel-editor-head"><b>CH ${String(c.channel_number).padStart(3,"0")} · ${esc(c.name)}</b><span class="status">${c.playlist_id?"PLAYLIST CONNECTED":"SOURCE NOT SET"}</span></div><div class="form-grid"><div class="field"><label>CHANNEL NAME</label><input data-field="name" value="${esc(c.name)}" maxlength="80"></div><div class="field"><label>GENRE</label><input data-field="genre" value="${esc(c.genre||"")}" maxlength="60"></div><div class="field"><label>YOUTUBE PLAYLIST ID</label><input data-field="playlist_id" value="${esc(c.playlist_id||"")}" placeholder="Paste playlist ID only"></div><div class="field"><label>FEATURED VIDEO ID (OPTIONAL)</label><input data-field="video_id" value="${esc(c.video_id||"")}" placeholder="YouTube video ID"></div></div><div class="field"><label>CHANNEL DESCRIPTION</label><textarea data-field="description" maxlength="500">${esc(c.description||"")}</textarea></div><div class="field"><label>ARTWORK URL</label><input data-field="artwork_url" value="${esc(c.artwork_url||"")}" placeholder="https://…"></div><button class="btn primary save-channel">Save channel</button></article>`).join("");
+ $("#channels-list").querySelectorAll(".save-channel").forEach(btn=>btn.addEventListener("click",saveChannel));
+}
+async function saveChannel(event){
+ const card=event.currentTarget.closest(".channel-editor"),id=card.dataset.id,payload={};
+ card.querySelectorAll("[data-field]").forEach(el=>payload[el.dataset.field]=el.value.trim());
+ const {error}=await client.from("crtv_channels").update(payload).eq("id",id);
+ if(error){notice("Could not save channel: "+error.message,"error");return;}
+ notice("Channel saved successfully.","ok");await loadChannels();
+}
+async function loadPrograms(){
+ const {data,error}=await client.from("crtv_programs").select("id,title,starts_at,ends_at,channel_id,crtv_channels(name,channel_number)").order("starts_at").limit(30);
+ if(error){$("#program-list").innerHTML='<p class="muted">Schedule table is not available yet. Apply supabase/schema.sql first.</p>';return;}
+ $("#program-list").innerHTML=(data||[]).map(p=>`<div class="message"><b>${esc(p.crtv_channels?.channel_number)} · ${esc(p.crtv_channels?.name)} — ${esc(p.title)}</b><br><span class="muted">${new Date(p.starts_at).toLocaleString()} – ${new Date(p.ends_at).toLocaleString()}</span></div>`).join("")||'<p class="muted">No schedule entries yet.</p>';
+}
+async function enter(user){
+ if(!allowed(user)){await client.auth.signOut();showDashboard(false);notice("Access denied. This account is not assigned a network_admin or network_owner app_metadata role.","error");return;}
+ showDashboard(true);notice("Authenticated as "+user.email+".","ok");
+ try{await loadChannels();await loadPrograms();}catch(e){notice("Database setup required: "+e.message+". Apply supabase/schema.sql and check Data API access.","error");}
+}
+async function init(){
+ if(!window.supabase?.createClient||!cfg.url||!cfg.anonKey){$("#config-note").textContent="Supabase is not configured yet. Add the project URL and publishable/anon key in assets/js/supabase-config.js. Public viewing still works without it.";$("#login-btn").disabled=true;return;}
+ client=window.supabase.createClient(cfg.url,cfg.anonKey);
+ $("#config-note").textContent="Project configured. Authorized administrator sign-in is enabled.";
+ $("#login-btn").addEventListener("click",async()=>{const email=$("#email").value.trim(),password=$("#password").value;const {data,error}=await client.auth.signInWithPassword({email,password});if(error){notice(error.message,"error");return;}await enter(data.user);});
+ $("#reload-btn").addEventListener("click",async()=>{try{await loadChannels();await loadPrograms();notice("Network data refreshed.","ok");}catch(e){notice(e.message,"error");}});
+ $("#logout-btn").addEventListener("click",async()=>{await client.auth.signOut();showDashboard(false);notice("Signed out.","ok");});
+ $("#program-form").addEventListener("submit",async e=>{e.preventDefault();const start=new Date($("#program-start").value),end=new Date($("#program-end").value);if(!(end>start)){notice("End time must be after start time.","error");return;}const payload={channel_id:$("#program-channel").value,title:$("#program-title").value.trim(),description:$("#program-description").value.trim(),starts_at:start.toISOString(),ends_at:end.toISOString(),is_published:true};const {error}=await client.from("crtv_programs").insert(payload);if(error){notice("Could not add schedule entry: "+error.message,"error");return;}$("#program-form").reset();notice("Schedule entry added.","ok");await loadPrograms();});
+ const {data:{session}}=await client.auth.getSession();if(session?.user)await enter(session.user);
+ client.auth.onAuthStateChange((_event,session)=>{if(session?.user)enter(session.user);else showDashboard(false);});
+}
+init();
+})();
