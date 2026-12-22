@@ -23,7 +23,6 @@ const root = process.env.PLAYOUT_DIR || "/tmp/crtv-playout";
 const pollMs = Number(process.env.POLL_INTERVAL_MS || 10000);
 const states = new Map();
 const uploadedSegments = new Map();
-const uploadedSegments = new Map();
 let stopping = false;
 
 const log = (level, message, details={}) => console[level === "error" ? "error" : "log"](JSON.stringify({at:new Date().toISOString(),level,message,...details}));
