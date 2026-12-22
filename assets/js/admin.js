@@ -447,7 +447,7 @@ function exportTvMembersCsv(){
  const csv=[columns.join(','),...tvMemberRows.map(r=>columns.map(k=>quote(r[k])).join(','))].join('\\r\\n');
  const url=URL.createObjectURL(new Blob(['\\uFEFF',csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='crowrules-tv-members-'+new Date().toISOString().slice(0,10)+'.csv';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);notice('CrowRules TV member CSV exported.','ok');
 }
-\nfunction exportAudienceCsv(){
+function exportAudienceCsv(){
  if(!lastAudienceExport?.channels?.length){notice("Audience data is not ready to export. Refresh analytics first.","error");return;}
  const columns=["channel_number","channel","current_viewers","peak_viewers","sessions","estimated_watch_hours"];
  const quote=value=>'"'+String(value??"").replace(/"/g,'""')+'"';
