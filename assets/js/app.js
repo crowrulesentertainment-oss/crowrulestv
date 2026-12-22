@@ -124,6 +124,8 @@
       $("#epg-day-picker")?.addEventListener("change",e=>{if(e.target.value){epgSelectedDate=e.target.value;render();}});
       $("#epg-day-prev")?.addEventListener("click",()=>{const d=new Date(epgSelectedDate+"T00:00:00");d.setDate(d.getDate()-1);const today=localDateKey(new Date());if(localDateKey(d)>=today){epgSelectedDate=localDateKey(d);render();}});
       $("#epg-day-next")?.addEventListener("click",()=>{const d=new Date(epgSelectedDate+"T00:00:00");d.setDate(d.getDate()+1);epgSelectedDate=localDateKey(d);render();});
+      const guideScroller=$(".epg-timeline-scroll");
+      if(guideScroller){const day=new Date(epgSelectedDate+"T00:00:00").getTime(),ratio=Math.max(0,Math.min(1,(Date.now()-day)/86400000));guideScroller.scrollLeft=Math.max(0,guideScroller.scrollWidth*ratio-guideScroller.clientWidth*.3);}
     }
     broadcastOps();
   };
