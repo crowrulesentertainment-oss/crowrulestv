@@ -1,61 +1,48 @@
-# CrowRules+ — Streaming Network Prototype
+# CrowRules TV — Streaming Network
 
-A responsive, multi-page HTML/CSS/JavaScript front-end concept for CrowRules+, a future streaming network from CrowRules Entertainment.
+A responsive, playlist-first streaming network for Tacoma, the 253, South Sound and the Pacific Northwest. Built with HTML, CSS and vanilla JavaScript for GitHub Pages.
 
-## What's included
+## Included
+- CrowRules TV homepage with cinematic regional imagery
+- Six channel destinations: Tacoma Nights, Back Deck Live, CrowRules Originals, Community 253, Sports & Beyond, PNW Explorer
+- YouTube playlist/video embeds using the privacy-enhanced YouTube player domain
+- Live TV channel directory, channel player, channel guide and On Demand page
+- Separate Network Mission Control with Supabase email/password authentication
+- Channel metadata and playlist source management
+- Basic programming schedule management
+- Supabase schema with Row Level Security policies
 
-- Cinematic homepage and global navigation
-- Live TV page with eight sample channel concepts
-- On-demand catalog with genre filters
-- TV Guide with illustrative programming blocks
-- Demo player pages for titles and channels
-- My List saved in browser local storage
-- Search across the sample catalog and channels
-- Creator interest form (front-end demo only; it does not submit or store data)
-- Network Command Center demo at `admin/index.html`
-- Export sample catalog metadata as JSON
-- Responsive layouts for desktop, tablet and mobile
+## Publish
+The repository is configured for a static GitHub Pages site. Once GitHub Pages is enabled for the `main` branch, the site is available at:
 
-## Run locally
+`https://crowrulesentertainment-oss.github.io/crowrulestv/`
 
-1. Extract the ZIP.
-2. Open `index.html` in a modern browser.
-3. For best compatibility, you can serve the folder with a simple static web server (for example, VS Code Live Server).
+## Connect YouTube playlists
+Open `assets/js/catalog.js` or, after Supabase setup, use Network Mission Control to set the YouTube playlist ID for each channel. Enter the playlist ID only (not the full URL). The player uses:
 
-No build step or package installation is required.
+`https://www.youtube-nocookie.com/embed/videoseries?list=PLAYLIST_ID`
 
-## Pages
+A playlist embed plays the playlist sequence; it is not a guaranteed linear 24/7 broadcast. For continuous channels, add a playout service that schedules and loops authorized videos and feeds a continuous YouTube Live or compatible stream.
 
-- `index.html` — Home
-- `live.html` — Live TV
-- `on-demand.html` — On Demand
-- `guide.html` — TV Guide
-- `my-list.html` — My List
-- `player.html?id=tacoma-nights` — Player example
-- `creators.html` — Creator Network
-- `admin/index.html` — Network Command Center demo
+## Supabase setup
+1. Choose/create a dedicated CrowRules TV Supabase project.
+2. Open the SQL Editor and run `supabase/schema.sql`.
+3. Paste the project URL and publishable (or legacy anon) key into `assets/js/supabase-config.js`.
+4. In Supabase Authentication, create an administrator account.
+5. In the user's trusted `app_metadata`, set `role` to `network_owner` or `network_admin`. Do not use editable `user_metadata` for authorization.
+6. Open `admin/index.html` and sign in.
 
-## Important prototype limits
+Only the public publishable/anon key belongs in the browser. Never expose a service-role or secret key. RLS permits public read access to active channels and published programs; writes require the trusted app_metadata role claim.
 
-- Channel cards and schedules are demo concepts, not real broadcasts.
-- The player is a visual placeholder; no stream or movie video source is included.
-- Some artwork loads from Unsplash and Google Fonts load from Google Fonts, so those assets need an internet connection. Browser fallback fonts are available.
-- The creator form is not submitted or saved.
-- My List is saved only in the current browser using local storage.
-- The admin page is a public demo and must not be used for real administration.
+## Current limitations
+- The six channels are channel destinations, not six independent always-on broadcasts.
+- Playlist IDs are intentionally blank until verified playlist sources are assigned.
+- The guide displays starter programming blocks; full schedule-driven EPG rendering is the next integration step.
+- Mission Control requires a configured Supabase project and an administrator account.
+- Image artwork is loaded from Unsplash URLs and requires an internet connection.
+- No account is required to watch.
 
-## Suggested production integration
+## Next stage: real 24/7 playout
+A real linear channel needs a continuously running playout process, media-rights checks, schedule automation, stream monitoring, and a live stream output. The website is designed to switch from playlist embeds to continuous channel stream URLs without changing the viewer experience.
 
-1. Move channel, title, schedule and user data to a backend.
-2. Add Supabase authentication and server-enforced role checks for administrators and creators.
-3. Keep privileged keys server-side only. Never expose a Supabase service-role key in public JavaScript.
-4. Connect authorized media sources and a video player that supports the chosen delivery format (such as HLS).
-5. Use a streaming provider / playout system for actual 24/7 channels, schedule automation, ad breaks and stream health monitoring.
-6. Add privacy notices, consent, secure form handling, moderation and content-rights workflows before accepting creator submissions.
-7. Test keyboard accessibility, captions, error states and mobile playback before release.
-
-## Customize the demo catalog
-
-Edit `assets/js/catalog.js`. It contains sample channel and title metadata. Replace all illustrative metadata with verified, authorized programming before presenting the site as a live service.
-
-Brand tagline: **One company. One universe.**
+Brand: **CrowRules TV** · **One company. One universe.**
