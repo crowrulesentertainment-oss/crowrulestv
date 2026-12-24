@@ -415,14 +415,17 @@
   }
   let publicViewerCountTimer=null,publicViewerCountBusy=false;
   async function refreshPublicViewerCounts(){
-    if(!missionClient||publicViewerCountBusy||!["home","live","channel","guide","ondemand"].includes(page))return;
+    if(publicViewerCountBusy||!["home","live","channel","guide","ondemand"].includes(page))return;
+    // Resolve the shared client here too, so failed hydration cannot strand counters.
+    const client=missionClient||(missionClient=window.crtvGetSupabaseClient?.());
+    if(!client){console.warn("CrowRules TV counters waiting for the Supabase browser client.");return;}
     publicViewerCountBusy=true;
     try{
       // Keep the live and cumulative counters independent: one RPC failure must
       // never prevent the other counter from rendering.
       const [liveResult,viewsResult]=await Promise.allSettled([
-        missionClient.rpc("crtv_public_current_viewers"),
-        missionClient.rpc("crtv_public_channel_view_counts")
+        client.rpc("crtv_public_current_viewers"),
+        client.rpc("crtv_public_channel_view_counts")
       ]);
       if(liveResult.status==="fulfilled"&&!liveResult.value.error){
         const rows=liveResult.value.data||[];
