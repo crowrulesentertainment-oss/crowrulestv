@@ -659,7 +659,8 @@ function localDateTimeInput(date){
 }
 async function init(){
  if(!window.supabase?.createClient||!cfg.url||!cfg.anonKey){$("#config-note").textContent="Supabase is not configured yet. Add the project URL and publishable/anon key in assets/js/supabase-config.js. Public viewing still works without it.";$("#login-btn").disabled=true;return;}
- client=window.supabase.createClient(cfg.url,cfg.anonKey);
+ client=window.crtvGetSupabaseClient?.();
+ if(!client){notice("Supabase could not initialize. Please refresh and try again.","error");return;}
  $("#config-note").textContent="Project configured. Authorized administrator sign-in is enabled.";
  $("#login-btn").addEventListener("click",async()=>{const email=$("#email").value.trim(),password=$("#password").value;const {data,error}=await client.auth.signInWithPassword({email,password});if(error){notice(error.message,"error");return;}await enter(data.user);});
  $("#refresh-broadcast")?.addEventListener("click",loadBroadcastStatus);$("#refresh-analytics")?.addEventListener("click",loadAnalytics);$("#refresh-tv-members")?.addEventListener("click",loadTvMembers);$("#export-tv-members")?.addEventListener("click",exportTvMembersCsv);$("#export-audience-csv")?.addEventListener("click",exportAudienceCsv);$("#refresh-performance")?.addEventListener("click",loadPerformance);$("#analytics-range")?.addEventListener("change",()=>{loadAnalytics();loadPerformance();loadTvMembers();});
