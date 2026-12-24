@@ -413,58 +413,10 @@
       finally{missionRefreshRunning=false;}
     },220);
   }
-  let publicViewerCountTimer=null,publicViewerCountBusy=false;
-  async function refreshPublicViewerCounts(){
-    if(publicViewerCountBusy||!["home","live","channel","guide","ondemand"].includes(page))return;
-    // Resolve the shared client here too, so failed hydration cannot strand counters.
-    const client=missionClient||(missionClient=window.crtvGetSupabaseClient?.());
-    if(!client){console.warn("CrowRules TV counters waiting for the Supabase browser client.");return;}
-    publicViewerCountBusy=true;
-    try{
-      // Keep the live and cumulative counters independent: one RPC failure must
-      // never prevent the other counter from rendering.
-      const [liveResult,viewsResult]=await Promise.allSettled([
-        client.rpc("crtv_public_current_viewers"),
-        client.rpc("crtv_public_channel_view_counts")
-      ]);
-      if(liveResult.status==="fulfilled"&&!liveResult.value.error){
-        const rows=liveResult.value.data||[];
-        const map=new Map(rows.map(row=>[row.channel_id,Number(row.viewer_count)||0]));
-        const total=[...map.values()].reduce((sum,count)=>sum+count,0);
-        document.querySelectorAll("[data-total-current-viewers] b").forEach(node=>{node.textContent=String(total);});
-        document.querySelectorAll("[data-viewer-count]").forEach(node=>{
-          const count=map.get(node.dataset.viewerCount)||0;
-          const value=node.querySelector("b");
-          if(value)value.textContent=String(count);
-          node.setAttribute("aria-label",count+" current viewers");
-          node.classList.toggle("has-viewers",count>0);
-        });
-      }else{
-        const error=liveResult.status==="rejected"?liveResult.reason:liveResult.value.error;
-        console.warn("Live viewer counts unavailable:",error?.message||error);
-      }
-      if(viewsResult.status==="fulfilled"&&!viewsResult.value.error){
-        const rows=viewsResult.value.data||[];
-        const viewsMap=new Map(rows.map(row=>[row.channel_id,Number(row.total_views)||0]));
-        const totalViews=[...viewsMap.values()].reduce((sum,count)=>sum+count,0);
-        document.querySelectorAll("[data-total-channel-views] b").forEach(node=>{node.textContent=totalViews.toLocaleString();});
-        document.querySelectorAll("[data-channel-view-count]").forEach(node=>{
-          const value=node.querySelector("b");
-          if(value)value.textContent=(viewsMap.get(node.dataset.channelViewCount)||0).toLocaleString();
-        });
-      }else{
-        const error=viewsResult.status==="rejected"?viewsResult.reason:viewsResult.value.error;
-        console.warn("Cumulative channel view counts unavailable:",error?.message||error);
-      }
-    }catch(error){console.warn("Public channel viewer counts unavailable:",error.message);}
-    finally{publicViewerCountBusy=false;}
-  }
+  // Counter updates are owned by public-counters.js, which uses a resilient REST
+  // poller and survives app hydration/re-rendering.
   function startPublicViewerCounts(){
-    if(!["home","live","channel","guide","ondemand"].includes(page)||publicViewerCountTimer)return;
-    refreshPublicViewerCounts();
-    publicViewerCountTimer=setInterval(refreshPublicViewerCounts,5000);
-    document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshPublicViewerCounts();});
-    window.addEventListener("focus",refreshPublicViewerCounts);
+    window.CrowRulesTVCounters?.refresh();
   }
   function startMissionRealtime(){
     if(!missionClient||missionRealtimeChannel)return;
