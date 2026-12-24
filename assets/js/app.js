@@ -31,7 +31,8 @@
     const scheduledVideo=c.currentProgram?.video_id||"";
     const playlistChoices=(c.playlists||[]).filter(p=>p.id);
     if(!playlistChoices.length&&c.playlistId)playlistChoices.push({title:c.name+" — Main Playlist",id:c.playlistId});
-    const chosenPlaylist=playlistChoices.length?playlistChoices[0]:null;
+    const requestedPlaylist=new URLSearchParams(location.search).get("playlist");
+    const chosenPlaylist=(requestedPlaylist?playlistChoices.find(p=>p.id===requestedPlaylist):null)||(playlistChoices.length?playlistChoices[0]:null);
     c.selectedPlaylist=chosenPlaylist;
     const sourceId=chosenPlaylist?.id||"";
     const scheduleStart=c.currentProgram?.starts_at?Math.max(0,Math.floor((Date.now()-new Date(c.currentProgram.starts_at).getTime())/1000)):0;
