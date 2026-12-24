@@ -1,83 +1,160 @@
-/* CrowRules TV public counters — deliberately independent of app hydration/rendering. */
+/* CrowRules TV public counters.
+   Uses the public Supabase REST RPC endpoint directly so counter updates do not
+   depend on app hydration, the shared JS client, or other page modules. */
 (() => {
   "use strict";
-  const cfg = window.CR_SUPABASE_CONFIG || {};
-  const page = document.body?.dataset?.page || "";
-  const enabled = ["home","live","channel","guide","ondemand"].includes(page);
-  if (!enabled) return;
-  const fmt = value => Math.max(0, Number(value) || 0).toLocaleString("en-US");
-  const paint = (selector, value, state="live") => {
-    document.querySelectorAll(selector).forEach(el => {
-      const target = el.matches("b") ? el : el.querySelector("b");
+  const allowedPages = new Set(["home", "live", "channel", "guide", "ondemand"]);
+  if (!allowedPages.has(document.body?.dataset?.page || "")) return;
+
+  const config = window.CR_SUPABASE_CONFIG || {};
+  const endpoint = String(config.url || "").replace(/\\/+$/, "");
+  const publicKey = config.anonKey || "";
+  const refreshMs = 10000;
+  const timeoutMs = 9000;
+  const state = {
+    current: null,
+    views: null,
+    busy: false,
+    timer: null,
+    failures: 0,
+    lastSuccess: 0
+  };
+  const format = value => Math.max(0, Number(value) || 0).toLocaleString("en-US");
+  const normalizeRows = (data, valueField) => {
+    if (!Array.isArray(data)) throw new Error("Counter RPC returned an unexpected response.");
+    return new Map(data.map(row => [String(row.channel_id), Math.max(0, Number(row[valueField]) || 0)]));
+  };
+
+  function paint(selector, value, stateName) {
+    document.querySelectorAll(selector).forEach(node => {
+      const target = node.querySelector("b");
       if (target) target.textContent = value;
-      el.dataset.counterState = state;
+      node.dataset.counterState = stateName || "live";
+      node.removeAttribute("title");
     });
-  };
-  const paintRows = (selector, map, field, label) => {
-    document.querySelectorAll(selector).forEach(el => {
-      const id = el.dataset.viewerCount || el.dataset.channelViewCount;
-      const value = map.get(id) ?? 0;
-      const target = el.querySelector("b");
-      if (target) target.textContent = fmt(value);
-      el.dataset.counterState = "live";
-      el.setAttribute("aria-label", fmt(value) + " " + label);
-      if (selector === "[data-viewer-count]") el.classList.toggle("has-viewers", value > 0);
+  }
+  function paintRows(selector, map, fieldLabel) {
+    if (!map) return;
+    document.querySelectorAll(selector).forEach(node => {
+      const id = node.dataset.viewerCount || node.dataset.channelViewCount;
+      if (!id) return;
+      const value = map.get(id) || 0;
+      const target = node.querySelector("b");
+      if (target) target.textContent = format(value);
+      node.dataset.counterState = "live";
+      node.setAttribute("aria-label", format(value) + " " + fieldLabel);
+      node.removeAttribute("title");
+      if (selector === "[data-viewer-count]") node.classList.toggle("has-viewers", value > 0);
     });
-  };
-  let client = null, busy = false, timer = null;
-  function getClient(){
-    if (client) return client;
-    if (typeof window.crtvGetSupabaseClient === "function") client = window.crtvGetSupabaseClient();
-    if (!client && window.supabase?.createClient && cfg.url && cfg.anonKey) {
-      client = window.supabase.createClient(cfg.url, cfg.anonKey);
+  }
+  function paintAll() {
+    if (state.current) {
+      const total = [...state.current.values()].reduce((sum, count) => sum + count, 0);
+      paint("[data-total-current-viewers]", format(total));
+      paintRows("[data-viewer-count]", state.current, "current viewers");
     }
-    return client;
-  }
-  async function readRpc(name){
-    const sb = getClient();
-    if (!sb) throw new Error("Supabase browser client is unavailable");
-    const {data,error} = await sb.rpc(name);
-    if (error) throw error;
-    if (!Array.isArray(data)) throw new Error(name + " returned an unexpected response");
-    return data;
-  }
-  async function refresh(){
-    if (busy || document.visibilityState === "prerender") return;
-    busy = true;
-    const jobs = await Promise.allSettled([
-      readRpc("crtv_public_current_viewers"),
-      readRpc("crtv_public_channel_view_counts")
-    ]);
-    if (jobs[0].status === "fulfilled") {
-      const map = new Map(jobs[0].value.map(row => [String(row.channel_id), Number(row.viewer_count) || 0]));
-      const total = [...map.values()].reduce((a,b)=>a+b,0);
-      paint("[data-total-current-viewers]", fmt(total));
-      paintRows("[data-viewer-count]", map, "viewer_count", "current viewers");
-      window.dispatchEvent(new CustomEvent("crtv:counters-updated",{detail:{currentViewers:total}}));
-    } else {
-      console.error("[CrowRules TV] Current-viewer counter failed:", jobs[0].reason);
-      paint("[data-total-current-viewers]", "Unavailable", "error");
+    if (state.views) {
+      const total = [...state.views.values()].reduce((sum, count) => sum + count, 0);
+      paint("[data-total-channel-views]", format(total));
+      paintRows("[data-channel-view-count]", state.views, "total channel views");
     }
-    if (jobs[1].status === "fulfilled") {
-      const map = new Map(jobs[1].value.map(row => [String(row.channel_id), Number(row.total_views) || 0]));
-      const total = [...map.values()].reduce((a,b)=>a+b,0);
-      paint("[data-total-channel-views]", fmt(total));
-      paintRows("[data-channel-view-count]", map, "total_views", "total channel views");
-      window.dispatchEvent(new CustomEvent("crtv:counters-updated",{detail:{totalChannelViews:total}}));
-    } else {
-      console.error("[CrowRules TV] Total-channel-views counter failed:", jobs[1].reason);
-      paint("[data-total-channel-views]", "Unavailable", "error");
+  }
+  async function callRpc(name, valueField) {
+    if (!endpoint || !publicKey) throw new Error("Public Supabase configuration is missing.");
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(endpoint + "/rest/v1/rpc/" + name, {
+        method: "POST",
+        headers: {
+          "apikey": publicKey,
+          "Authorization": "Bearer " + publicKey,
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        body: "{}",
+        cache: "no-store",
+        credentials: "omit",
+        referrerPolicy: "strict-origin-when-cross-origin",
+        signal: controller.signal
+      });
+      if (!response.ok) {
+        const detail = (await response.text()).slice(0, 240);
+        throw new Error(name + " returned HTTP " + response.status + (detail ? ": " + detail : ""));
+      }
+      return normalizeRows(await response.json(), valueField);
+    } finally {
+      clearTimeout(timeout);
     }
-    busy = false;
   }
-  function start(){
-    if (timer) clearInterval(timer);
-    refresh();
-    timer = setInterval(refresh, 12000);
+  async function refresh() {
+    if (state.busy || document.visibilityState === "prerender" || document.hidden) return;
+    state.busy = true;
+    try {
+      const results = await Promise.allSettled([
+        callRpc("crtv_public_current_viewers", "viewer_count"),
+        callRpc("crtv_public_channel_view_counts", "total_views")
+      ]);
+      let succeeded = false;
+      if (results[0].status === "fulfilled") {
+        state.current = results[0].value;
+        succeeded = true;
+      } else {
+        console.warn("[CrowRules TV] Current-viewer refresh failed:", results[0].reason);
+      }
+      if (results[1].status === "fulfilled") {
+        state.views = results[1].value;
+        succeeded = true;
+      } else {
+        console.warn("[CrowRules TV] Channel-view refresh failed:", results[1].reason);
+      }
+      if (succeeded) {
+        state.failures = 0;
+        state.lastSuccess = Date.now();
+        paintAll();
+        window.dispatchEvent(new CustomEvent("crtv:counters-updated", {
+          detail: {
+            currentViewers: state.current ? [...state.current.values()].reduce((a, b) => a + b, 0) : null,
+            totalChannelViews: state.views ? [...state.views.values()].reduce((a, b) => a + b, 0) : null,
+            updatedAt: state.lastSuccess
+          }
+        }));
+      } else {
+        state.failures = Math.min(state.failures + 1, 6);
+      }
+    } catch (error) {
+      state.failures = Math.min(state.failures + 1, 6);
+      console.warn("[CrowRules TV] Counter refresh failed:", error);
+    } finally {
+      state.busy = false;
+    }
   }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, {once:true});
-  else start();
+  function schedule() {
+    if (state.timer) clearInterval(state.timer);
+    state.timer = setInterval(refresh, refreshMs);
+  }
+
+  // The app renders its cards asynchronously. Repaint the most recent successful
+  // values whenever it replaces the counter elements.
+  const appRoot = document.getElementById("app");
+  if (appRoot && "MutationObserver" in window) {
+    let paintQueued = false;
+    new MutationObserver(() => {
+      if (paintQueued) return;
+      paintQueued = true;
+      requestAnimationFrame(() => {
+        paintQueued = false;
+        paintAll();
+      });
+    }).observe(appRoot, { childList: true, subtree: true });
+  }
+
+  window.CrowRulesTVCounters = { refresh, paint: paintAll };
+  refresh();
+  schedule();
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refresh();
+  });
   window.addEventListener("focus", refresh);
-  document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh();});
-  window.CrowRulesTVCounters = {refresh};
+  window.addEventListener("online", refresh);
 })();
