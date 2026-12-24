@@ -539,7 +539,7 @@
     const cfg=window.CR_SUPABASE_CONFIG||{};
     if(!window.supabase?.createClient||!cfg.url||!cfg.anonKey)return;
     try{
-      const client=missionClient||(missionClient=window.supabase.createClient(cfg.url,cfg.anonKey));
+      const client=missionClient||(missionClient=window.crtvGetSupabaseClient?.());
       const {data:rows,error}=await client.from("crtv_channels").select("id,channel_number,name,genre,description,playlist_id,video_id,stream_url,artwork_url,logo_url,is_featured,is_active,sort_order").eq("is_active",true).order("sort_order").order("channel_number");
       if(error)throw error;
       const {data:heroRows,error:heroError}=await client.from("crtv_hero_banners").select("id,channel_id,banner_type,eyebrow,title,description,image_url,cta_label,cta_url,secondary_cta_label,secondary_cta_url,display_order,starts_at,ends_at,updated_at").eq("is_active",true).or("starts_at.is.null,starts_at.lte."+new Date().toISOString()).or("ends_at.is.null,ends_at.gt."+new Date().toISOString()).order("display_order").order("created_at");
