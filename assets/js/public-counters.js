@@ -68,7 +68,6 @@
         method: "POST",
         headers: {
           "apikey": publicKey,
-          "Authorization": "Bearer " + publicKey,
           "Content-Type": "application/json",
           "Accept": "application/json"
         },
