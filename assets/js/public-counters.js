@@ -7,7 +7,7 @@
   if (!allowedPages.has(document.body?.dataset?.page || "")) return;
 
   const config = window.CR_SUPABASE_CONFIG || {};
-  const endpoint = String(config.url || "").replace(/\\/+$/, "");
+  const endpoint = String(config.url || "").replace(/\/+$/, "");
   const publicKey = config.anonKey || "";
   const refreshMs = 10000;
   const timeoutMs = 9000;
