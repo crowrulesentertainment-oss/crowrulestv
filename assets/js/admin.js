@@ -375,7 +375,7 @@ async function loadAnalytics(){
   client.from("crtv_broadcast_events").select("channel_id,severity,event_type,message,created_at").gte("created_at",cutoff).order("created_at",{ascending:false}).limit(500),
   client.from("crtv_playout_schedule").select("id,enabled,ends_at").gte("ends_at",new Date().toISOString()).limit(500),
   client.from("crtv_broadcast_state").select("channel_id,status,heartbeat_at"),
-  client.from("crtv_viewer_sessions").select("session_id,channel_id,started_at").gte("started_at",cutoff).order("started_at",{ascending:false}).limit(10000),
+  client.from("crtv_viewer_sessions").select("session_id,channel_id,started_at,ended_at").gte("started_at",cutoff).order("started_at",{ascending:false}).limit(10000),
   client.from("crtv_viewer_heartbeats").select("session_id,channel_id,seen_at").gte("seen_at",activeCutoffIso).order("seen_at",{ascending:false}).limit(5000)
  ]);
  const failure=[p,e,q,s,v,h].find(x=>x.error);
@@ -383,7 +383,8 @@ async function loadAnalytics(){
  if(failure){host.innerHTML='<p class="message error">Analytics could not load: '+esc(failure.error.message)+'</p>';return;}
  const viewerSessions=v.data||[],activeHeartbeatMap=new Map();
  (h.data||[]).forEach(row=>{if(!activeHeartbeatMap.has(row.session_id))activeHeartbeatMap.set(row.session_id,row);});
- const activeSessions=[...activeHeartbeatMap.values()],nowMs=Date.now();
+ const openSessionIds=new Set(viewerSessions.filter(session=>!session.ended_at).map(session=>session.session_id));
+ const activeSessions=[...activeHeartbeatMap.values()].filter(session=>openSessionIds.has(session.session_id)),nowMs=Date.now();
  const activeCounts=new Map(channels.map(c=>[c.id,0]));
  activeSessions.forEach(session=>activeCounts.set(session.channel_id,(activeCounts.get(session.channel_id)||0)+1));
  const sampleAt=new Date(Math.floor(nowMs/300000)*300000).toISOString();
