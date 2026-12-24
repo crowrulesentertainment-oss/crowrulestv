@@ -547,12 +547,29 @@
       // Channel-linked hero slides follow the current Channel Management record.
       const channelById=new Map(data.channels.map(item=>[item.id,item]));
       data.heroBanners=(data.heroBanners||[]).map(banner=>{const linked=banner.channel_id?channelById.get(banner.channel_id):null;return linked?{...banner,title:banner.title||linked.name,description:banner.description||linked.description,image_url:banner.image_url||linked.art,eyebrow:banner.eyebrow||("CHANNEL "+linked.number+" · "+(linked.genre||"CROWRULES TV"))}:banner;});
-      const {data:programs,error:programError}=await client.from("crtv_programs").select("id,title,description,starts_at,ends_at,channel_id,is_featured,is_published,video_id,duration_seconds").eq("is_published",true).gte("ends_at",new Date().toISOString()).order("starts_at").limit(1000);
-      if(programError)console.warn("Published programming could not be loaded:",programError.message);
-      data.schedule=programs||[];
+      const nowIso=new Date().toISOString();
+      const [programResult,playoutResult]=await Promise.all([
+        client.from("crtv_programs").select("id,title,description,starts_at,ends_at,channel_id,is_featured,is_published,video_id,duration_seconds").eq("is_published",true).gte("ends_at",nowIso).order("starts_at").limit(1000),
+        client.from("crtv_playout_schedule").select("id,title,source_type,source_id,starts_at,ends_at,priority,enabled,channel_id").eq("enabled",true).gte("ends_at",nowIso).order("starts_at").limit(1000)
+      ]);
+      if(programResult.error)console.warn("Published programming could not be loaded:",programResult.error.message);
+      if(playoutResult.error)console.warn("Mission Control playout queue could not be loaded:",playoutResult.error.message);
+      const programs=programResult.data||[],playout=playoutResult.data||[];
+      const playoutPrograms=playout.map(item=>{
+        let videoId="";
+        const source=String(item.source_id||"");
+        const match=source.match(/(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:watch\?v=|embed\/|live\/|shorts\/))([A-Za-z0-9_-]{11})/i);
+        if(match)videoId=match[1];
+        return {...item,video_id:videoId,is_published:true,is_playout:true,description:"Mission Control playout · "+String(item.source_type||"").replaceAll("_"," ")};
+      });
+      data.schedule=[...programs,...playoutPrograms].sort((a,b)=>new Date(a.starts_at)-new Date(b.starts_at));
       const now=Date.now();
-      data.channels=data.channels.map(c=>({...c,currentProgram:data.schedule.find(p=>p.channel_id===c.id&&new Date(p.starts_at).getTime()<=now&&new Date(p.ends_at).getTime()>now)||null}));
-      data.featuredPrograms=(programs||[]).filter(p=>p.is_featured);
+      data.channels=data.channels.map(c=>{
+        const channelSchedule=data.schedule.filter(p=>p.channel_id===c.id);
+        const current=channelSchedule.filter(p=>new Date(p.starts_at).getTime()<=now&&new Date(p.ends_at).getTime()>now).sort((a,b)=>(a.priority??100)-(b.priority??100))[0]||null;
+        return {...c,currentProgram:current};
+      });
+      data.featuredPrograms=programs.filter(p=>p.is_featured);
       data.missionControlConnected=true;
     }catch(error){console.warn("CrowRules TV is using its local channel catalog:",error);}
   }
