@@ -3,7 +3,8 @@
   const cfg=window.CR_SUPABASE_CONFIG||{};
   const host=document.querySelector("#public-profiles-app");
   if(!host||!window.supabase?.createClient||!cfg.url||!cfg.anonKey){if(host)host.innerHTML='<section class="member-panel"><h1>Profiles unavailable</h1><p>The member directory could not connect. Please try again later.</p></section>';return;}
-  const client=window.supabase.createClient(cfg.url,cfg.anonKey);
+  const client=window.crtvGetSupabaseClient?.();
+  if(!client){host.innerHTML="<section class=\\"member-panel\\"><h1>Profiles unavailable</h1><p>Supabase could not initialize. Please refresh and try again.</p></section>";return;}
   const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const safeUrl=value=>{try{const u=new URL(value);return ["https:","http:"].includes(u.protocol)?u.href:"";}catch{return "";}};
   const initials=p=>(p.display_name||p.username||"C").trim().split(/\\s+/).slice(0,2).map(x=>x.charAt(0).toUpperCase()).join("");
