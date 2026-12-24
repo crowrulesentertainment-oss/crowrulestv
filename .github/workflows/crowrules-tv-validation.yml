@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - "*.html"
+      - "**/*.html"
+      - "*.js"
+      - "**/*.js"
       - "assets/**"
       - "broadcast-worker/**"
       - "admin/**"
@@ -37,11 +40,20 @@ jobs:
         with:
           node-version: "22"
       - name: Check every JavaScript file
+        shell: bash
         run: |
-          find assets/js admin studio broadcast-worker/src crowrules-plus-engine/src -type f -name '*.js' -print0 | while IFS= read -r -d '' file; do
+          set -euo pipefail
+          count=0
+          while IFS= read -r -d '' file; do
             echo "Checking $file"
             node --check "$file"
-          done
+            count=$((count + 1))
+          done < <(find . -type f -name '*.js' -not -path './.git/*' -not -path '*/node_modules/*' -print0)
+          if [ "$count" -eq 0 ]; then
+            echo "No JavaScript files were found to validate."
+            exit 1
+          fi
+          echo "JavaScript syntax check passed for $count files."
       - name: Validate local HTML assets
         run: |
           node <<'NODE'
