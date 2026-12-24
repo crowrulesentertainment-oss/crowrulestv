@@ -63,9 +63,11 @@ jobs:
             for (const match of html.matchAll(/(?:src|href)=["']([^"']+)["']/g)) {
               const url = match[1];
               if (/^(https?:|data:|mailto:|tel:|#|\/\/)/i.test(url)) continue;
-              const local = decodeURIComponent(url.split(/[?#]/)[0]);
+              let local = decodeURIComponent(url.split(/[?#]/)[0]);
+              if (local.startsWith("/crowrulestv/")) local = local.slice("/crowrulestv/".length);
+              else if (local.startsWith("/")) local = local.slice(1);
               if (!local || local.endsWith("/")) continue;
-              const target = path.resolve(path.dirname(file), local);
+              const target = path.resolve(local.startsWith("admin/") || local.startsWith("studio/") ? "." : path.dirname(file), local);
               if (!fs.existsSync(target)) failures.push(file + ": missing " + url);
             }
           }
