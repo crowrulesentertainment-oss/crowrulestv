@@ -2,7 +2,8 @@
   "use strict";
   const cfg=window.CR_SUPABASE_CONFIG||{};
   if(!window.supabase?.createClient||!cfg.url||!cfg.anonKey)return;
-  const client=window.crtvMembershipClient||(window.crtvMembershipClient=window.supabase.createClient(cfg.url,cfg.anonKey));
+  const client=window.crtvGetSupabaseClient?.();
+  if(!client)return;
   const $=s=>document.querySelector(s);
   const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const page=document.body.dataset.page||"";
