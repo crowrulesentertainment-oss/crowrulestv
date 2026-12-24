@@ -418,23 +418,41 @@
     if(!missionClient||publicViewerCountBusy||!["home","live","channel","guide","ondemand"].includes(page))return;
     publicViewerCountBusy=true;
     try{
-      const [{data:counts,error},{data:viewCounts,error:viewError}]=await Promise.all([missionClient.rpc("crtv_public_current_viewers"),missionClient.rpc("crtv_public_channel_view_counts")]);
-      if(error)throw error;
-      if(viewError)throw viewError;
-      const map=new Map((counts||[]).map(row=>[row.channel_id,Number(row.viewer_count)||0]));
-      const viewsMap=new Map((viewCounts||[]).map(row=>[row.channel_id,Number(row.total_views)||0]));
-      const total=[...map.values()].reduce((sum,count)=>sum+count,0);
-      const totalViews=[...viewsMap.values()].reduce((sum,count)=>sum+count,0);
-      document.querySelectorAll("[data-total-current-viewers] b").forEach(node=>{node.textContent=String(total);});
-      document.querySelectorAll("[data-total-channel-views] b").forEach(node=>{node.textContent=totalViews.toLocaleString();});
-      document.querySelectorAll("[data-channel-view-count]").forEach(node=>{const value=node.querySelector("b");if(value)value.textContent=(viewsMap.get(node.dataset.channelViewCount)||0).toLocaleString();});
-      document.querySelectorAll("[data-viewer-count]").forEach(node=>{
-        const count=map.get(node.dataset.viewerCount)||0;
-        const value=node.querySelector("b");
-        if(value)value.textContent=String(count);
-        node.setAttribute("aria-label",count+" current viewers");
-        node.classList.toggle("has-viewers",count>0);
-      });
+      // Keep the live and cumulative counters independent: one RPC failure must
+      // never prevent the other counter from rendering.
+      const [liveResult,viewsResult]=await Promise.allSettled([
+        missionClient.rpc("crtv_public_current_viewers"),
+        missionClient.rpc("crtv_public_channel_view_counts")
+      ]);
+      if(liveResult.status==="fulfilled"&&!liveResult.value.error){
+        const rows=liveResult.value.data||[];
+        const map=new Map(rows.map(row=>[row.channel_id,Number(row.viewer_count)||0]));
+        const total=[...map.values()].reduce((sum,count)=>sum+count,0);
+        document.querySelectorAll("[data-total-current-viewers] b").forEach(node=>{node.textContent=String(total);});
+        document.querySelectorAll("[data-viewer-count]").forEach(node=>{
+          const count=map.get(node.dataset.viewerCount)||0;
+          const value=node.querySelector("b");
+          if(value)value.textContent=String(count);
+          node.setAttribute("aria-label",count+" current viewers");
+          node.classList.toggle("has-viewers",count>0);
+        });
+      }else{
+        const error=liveResult.status==="rejected"?liveResult.reason:liveResult.value.error;
+        console.warn("Live viewer counts unavailable:",error?.message||error);
+      }
+      if(viewsResult.status==="fulfilled"&&!viewsResult.value.error){
+        const rows=viewsResult.value.data||[];
+        const viewsMap=new Map(rows.map(row=>[row.channel_id,Number(row.total_views)||0]));
+        const totalViews=[...viewsMap.values()].reduce((sum,count)=>sum+count,0);
+        document.querySelectorAll("[data-total-channel-views] b").forEach(node=>{node.textContent=totalViews.toLocaleString();});
+        document.querySelectorAll("[data-channel-view-count]").forEach(node=>{
+          const value=node.querySelector("b");
+          if(value)value.textContent=(viewsMap.get(node.dataset.channelViewCount)||0).toLocaleString();
+        });
+      }else{
+        const error=viewsResult.status==="rejected"?viewsResult.reason:viewsResult.value.error;
+        console.warn("Cumulative channel view counts unavailable:",error?.message||error);
+      }
     }catch(error){console.warn("Public channel viewer counts unavailable:",error.message);}
     finally{publicViewerCountBusy=false;}
   }
