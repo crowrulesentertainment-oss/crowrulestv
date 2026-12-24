@@ -4,22 +4,30 @@ on:
   push:
     branches: [main]
     paths:
-      - "assets/js/**"
+      - "*.html"
+      - "assets/**"
       - "broadcast-worker/**"
       - "admin/**"
+      - "studio/**"
+      - "crowrules-plus-engine/**"
       - "render.yaml"
+      - "supabase/migrations/**"
       - ".github/workflows/crowrules-tv-validation.yml"
   pull_request:
     paths:
-      - "assets/js/**"
+      - "*.html"
+      - "assets/**"
       - "broadcast-worker/**"
       - "admin/**"
+      - "studio/**"
+      - "crowrules-plus-engine/**"
       - "render.yaml"
+      - "supabase/migrations/**"
       - ".github/workflows/crowrules-tv-validation.yml"
 
 jobs:
-  javascript-syntax:
-    name: JavaScript syntax and worker manifest
+  site-validation:
+    name: JavaScript syntax, assets and manifests
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -28,11 +36,45 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Check viewer JavaScript
-        run: node --check assets/js/app.js
-      - name: Check Mission Control JavaScript
-        run: node --check assets/js/admin.js
-      - name: Check broadcast worker JavaScript
-        run: node --check broadcast-worker/src/worker.js
-      - name: Validate worker package manifest
-        run: node -e "JSON.parse(require('fs').readFileSync('broadcast-worker/package.json','utf8')); console.log('Worker package.json is valid JSON')"
+      - name: Check every JavaScript file
+        run: |
+          find assets/js admin studio broadcast-worker/src crowrules-plus-engine/src -type f -name '*.js' -print0 | while IFS= read -r -d '' file; do
+            echo "Checking $file"
+            node --check "$file"
+          done
+      - name: Validate local HTML assets
+        run: |
+          node <<'NODE'
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const htmlFiles = [];
+          function walk(dir) {
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              if (entry.name === ".git" || entry.name === "node_modules") continue;
+              const full = path.join(dir, entry.name);
+              if (entry.isDirectory()) walk(full);
+              else if (entry.name.endsWith(".html")) htmlFiles.push(full);
+            }
+          }
+          walk(".");
+          const failures = [];
+          for (const file of htmlFiles) {
+            const html = fs.readFileSync(file, "utf8");
+            for (const match of html.matchAll(/(?:src|href)=["']([^"']+)["']/g)) {
+              const url = match[1];
+              if (/^(https?:|data:|mailto:|tel:|#|\/\/)/i.test(url)) continue;
+              const local = decodeURIComponent(url.split(/[?#]/)[0]);
+              if (!local || local.endsWith("/")) continue;
+              const target = path.resolve(path.dirname(file), local);
+              if (!fs.existsSync(target)) failures.push(file + ": missing " + url);
+            }
+          }
+          if (failures.length) {
+            console.error(failures.join("\n"));
+            process.exit(1);
+          }
+          console.log("Validated local assets in " + htmlFiles.length + " HTML files.");
+          NODE
+      - name: Validate worker package manifests
+        run: |
+          node -e "for (const p of ['broadcast-worker/package.json','crowrules-plus-engine/package.json']) { JSON.parse(require('fs').readFileSync(p,'utf8')); console.log(p + ' is valid JSON'); }"
