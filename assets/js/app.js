@@ -372,7 +372,8 @@
     if(page!=="home")return false;
     const cfg=window.CR_SUPABASE_CONFIG||{};
     if(!window.supabase?.createClient||!cfg.url||!cfg.anonKey)return false;
-    const client=missionClient||(missionClient=window.supabase.createClient(cfg.url,cfg.anonKey));
+    const client=missionClient||(missionClient=window.crtvGetSupabaseClient?.());
+    if(!client)return false;
     const now=new Date().toISOString();
     const {data:rows,error}=await client.from("crtv_hero_banners").select("*").eq("is_active",true)
       .or("starts_at.is.null,starts_at.lte."+now)
