@@ -1,6 +1,7 @@
 /* CrowRules+ sitewide live visitor presence.
    One anonymous browser identity is shared across every page and tab.
-   Heartbeats every 20s; visitors expire from the live count after 75s. */
+   Heartbeats every 20s; dashboard snapshots refresh every 10s.
+   Visitors expire from the live count after 75s. */
 (() => {
   "use strict";
   if (location.hostname === "localhost" || location.hostname === "127.0.0.1") return;
@@ -18,8 +19,10 @@
   const REFRESH_MS = 10000;
   const TIMEOUT_MS = 9000;
   let visitorId = "";
-  let busy = false;
-  let timer = null;
+  let heartbeatBusy = false;
+  let snapshotBusy = false;
+  let heartbeatTimer = null;
+  let snapshotTimer = null;
 
   function makeId() {
     if (window.crypto && typeof window.crypto.randomUUID === "function") return window.crypto.randomUUID();
@@ -47,10 +50,13 @@
     return last.replace(/\.html?$/i, "").replace(/[-_]+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
   };
 
+  function escapeHtml(value) {
+    return value.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
   function render(data) {
     if (!data || typeof data !== "object") return;
-    const total = format(data.total);
-    document.querySelectorAll("[data-crtv-site-live-total]").forEach(node => { node.textContent = total; });
+    document.querySelectorAll("[data-crtv-site-live-total]").forEach(node => { node.textContent = format(data.total); });
     const list = document.querySelector("[data-crtv-site-live-pages]");
     if (list) {
       const pages = Array.isArray(data.pages) ? data.pages : [];
@@ -69,49 +75,67 @@
     });
   }
 
-  function escapeHtml(value) {
-    return value.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  }
-
-  async function heartbeat() {
-    if (busy || document.hidden || !navigator.onLine) return;
-    busy = true;
+  async function callRpc(name, body) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
-      const response = await fetch(endpoint + "/rest/v1/rpc/crtv_site_live_visitor_heartbeat", {
+      const response = await fetch(endpoint + "/rest/v1/rpc/" + name, {
         method: "POST",
-        headers: {
-          "apikey": publicKey,
-          "Content-Type": "application/json",
-          "Accept": "application/json"
-        },
-        body: JSON.stringify({
-          _visitor_id: visitorId,
-          _page_path: location.pathname.slice(0, 300) || "/"
-        }),
+        headers: { "apikey": publicKey, "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify(body),
         cache: "no-store",
         credentials: "omit",
         referrerPolicy: "strict-origin-when-cross-origin",
         signal: controller.signal
       });
       if (!response.ok) throw new Error("HTTP " + response.status + " " + (await response.text()).slice(0, 180));
-      render(await response.json());
+      return await response.json();
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  async function heartbeat() {
+    if (heartbeatBusy || document.hidden || !navigator.onLine) return;
+    heartbeatBusy = true;
+    try {
+      const data = await callRpc("crtv_site_live_visitor_heartbeat", {
+        _visitor_id: visitorId,
+        _page_path: location.pathname.slice(0, 300) || "/"
+      });
+      render(data);
     } catch (error) {
       document.querySelectorAll("[data-crtv-site-live-status]").forEach(node => {
         node.textContent = "RECONNECTING";
         node.dataset.state = "error";
       });
-      console.warn("[CrowRules+] Sitewide live visitor update failed:", error);
+      console.warn("[CrowRules+] Sitewide live visitor heartbeat failed:", error);
     } finally {
-      clearTimeout(timeout);
-      busy = false;
+      heartbeatBusy = false;
+    }
+  }
+
+  async function refreshSnapshot() {
+    if (snapshotBusy || document.hidden || !navigator.onLine) return;
+    snapshotBusy = true;
+    try {
+      render(await callRpc("crtv_site_live_visitor_snapshot", {}));
+    } catch (error) {
+      document.querySelectorAll("[data-crtv-site-live-status]").forEach(node => {
+        node.textContent = "RECONNECTING";
+        node.dataset.state = "error";
+      });
+      console.warn("[CrowRules+] Sitewide live visitor snapshot failed:", error);
+    } finally {
+      snapshotBusy = false;
     }
   }
 
   function start() {
-    if (timer) clearInterval(timer);
-    timer = setInterval(heartbeat, HEARTBEAT_MS);
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    if (snapshotTimer) clearInterval(snapshotTimer);
+    heartbeatTimer = setInterval(heartbeat, HEARTBEAT_MS);
+    snapshotTimer = setInterval(refreshSnapshot, REFRESH_MS);
   }
 
   heartbeat();
@@ -119,5 +143,8 @@
   document.addEventListener("visibilitychange", () => { if (!document.hidden) heartbeat(); });
   window.addEventListener("focus", heartbeat);
   window.addEventListener("online", heartbeat);
-  window.addEventListener("pagehide", () => { if (timer) clearInterval(timer); });
+  window.addEventListener("pagehide", () => {
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    if (snapshotTimer) clearInterval(snapshotTimer);
+  });
 })();
