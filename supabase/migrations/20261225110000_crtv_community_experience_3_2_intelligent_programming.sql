@@ -86,7 +86,8 @@ declare c record; v_visits bigint; v_live bigint; v_programs integer; v_hours nu
 begin
  insert into public.crtv_channel_programming_strategy(channel_id) select id from public.crtv_channels where is_active on conflict(channel_id) do nothing;
  delete from public.crtv_programming_recommendations where status='pending' and generated_at<now()-interval '7 days';
- for c in select ch.id,ch.name,ch.genre,ch.playlist_rotation_mode,st.target_weekly_hours,st.rotation_mode,st.promotion_enabled,st.balancing_weight,coalesce(v.total_views,0) total_views
+ delete from public.crtv_programming_recommendations where status='pending' and recommendation_type='promote_premiere';
+ for c in select ch.id,ch.name,ch.genre,ch.playlist_rotation_mode,st.target_weekly_hours,st.prime_time_start,st.prime_time_end,st.rotation_mode,st.promotion_enabled,st.balancing_weight,coalesce(v.total_views,0) total_views
   from public.crtv_channels ch join public.crtv_channel_programming_strategy st on st.channel_id=ch.id left join public.crtv_channel_view_totals v on v.channel_id=ch.id where ch.is_active
  loop
   select count(*) into v_visits from public.crtv_member_channel_visits where channel_id=c.id and visited_at>=now()-interval '30 days';
@@ -110,7 +111,7 @@ begin
     order by pr.is_featured desc,pr.starts_at limit 2
    loop
     insert into public.crtv_programming_recommendations(channel_id,recommendation_type,program_id,suggested_start,score,title,rationale,evidence)
-    values(c.id,'promote_premiere',v_premiere.id,v_premiere.starts_at,least(100,v_score+case when v_premiere.is_featured then 15 else 5 end),'Promote: '||v_premiere.title,'Upcoming premiere is within seven days. Feature it on the public programming calendar and network discovery surfaces.',jsonb_build_object('audience_score',v_score,'total_views',c.total_views,'visits_30d',v_visits,'featured',v_premiere.is_featured,'signal_strength',v_strength));
+    values(c.id,'promote_premiere',v_premiere.id,v_premiere.starts_at,least(100,v_score+case when v_premiere.is_featured then 15 else 5 end+case when (v_premiere.starts_at at time zone 'America/Los_Angeles')::time between c.prime_time_start and c.prime_time_end then 10 else 0 end),'Promote: '||v_premiere.title,'Upcoming premiere is within seven days. Feature it on the public programming calendar and network discovery surfaces.',jsonb_build_object('audience_score',v_score,'total_views',c.total_views,'visits_30d',v_visits,'featured',v_premiere.is_featured,'signal_strength',v_strength));
     v_recs:=v_recs+1;
    end loop;
   end if;
