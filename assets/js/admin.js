@@ -689,10 +689,109 @@ async function loadPlaylistSubmissions(){
  if(error){host.innerHTML='<p class="message error">Could not load creator requests: '+esc(error.message)+'. Confirm the playlist-submissions migration was applied to the configured project.</p>';return;}
  playlistSubmissionRows=data||[];renderPlaylistSubmissions();
 }
+
+/* Network Headquarters — Network Foundation 2.0 */
+let nhShelves=[],nhCreators=[],nhSpotlightItems=[];
+const nhNow=()=>new Date().toISOString();
+const nhMsg=(message,type="")=>notice(message,type);
+function nhClearCreatorForm(){["id","name","slug","youtube","website","avatar","cover","bio"].forEach(k=>{const el=$("#nh-creator-"+k);if(el)el.value="";});$("#nh-creator-published").checked=false;}
+function nhClearShelfForm(){["id","title","slug","subtitle"].forEach(k=>$("#nh-shelf-"+k).value="");$("#nh-shelf-type").value="manual";$("#nh-shelf-order").value="100";$("#nh-shelf-published").checked=false;}
+async function nhLoadDashboard(){
+ const tables=["crtv_editorial_shelves","crtv_creator_profiles","crtv_playlist_submissions","crtv_network_events"];
+ const counts=await Promise.all(tables.map(async t=>{const q=await client.from(t).select("id",{count:"exact",head:true});if(q.error)throw new Error(t+": "+q.error.message);return q.count||0;}));
+ const host=$("#nh-kpis");if(host)host.innerHTML=["EDITORIAL SHELVES","APPROVED CREATORS","CREATOR REQUESTS","UPCOMING EVENTS"].map((label,i)=>'<article><small>'+label+'</small><b>'+counts[i].toLocaleString()+'</b></article>').join("");
+}
+async function nhLoadSettings(){
+ const {data,error}=await client.from("crtv_network_settings").select("*").in("setting_key",["network_identity"]);
+ if(error)throw error;const row=data?.[0],v=row?.setting_value||{};
+ if(v.name)$("#nh-setting-name").value=v.name;if(v.tagline)$("#nh-setting-tagline").value=v.tagline;if(v.accent)$("#nh-setting-accent").value=v.accent;if(v.status)$("#nh-setting-status").value=v.status;
+}
+async function nhSaveSettings(e){
+ e.preventDefault();const value={name:$("#nh-setting-name").value.trim(),tagline:$("#nh-setting-tagline").value.trim(),accent:$("#nh-setting-accent").value,status:$("#nh-setting-status").value};
+ const {data,error}=await client.from("crtv_network_settings").upsert({setting_key:"network_identity",setting_value:value,description:"Public CrowRules TV network identity and presentation settings",is_public:true,updated_at:nhNow()},{onConflict:"setting_key"}).select("setting_key").maybeSingle();
+ if(error){nhMsg("Network identity could not be saved: "+error.message,"error");return;}if(!data){nhMsg("No settings row was saved. Check the administrator role and Data API permissions.","error");return;}
+ $("#nh-settings-status").textContent="Saved.";nhMsg("Network identity saved to the shared foundation.","ok");
+}
+async function nhLoadShelves(){
+ const {data,error}=await client.from("crtv_editorial_shelves").select("*").order("display_order").order("created_at");
+ if(error)throw error;nhShelves=data||[];
+ $("#nh-shelf-list").innerHTML=nhShelves.map(s=>'<article class="nh-row" data-shelf="'+esc(s.id)+'"><div class="nh-row-main"><b>'+esc(s.title)+'</b><small>'+esc(s.slug)+' · '+esc(s.shelf_type)+' · order '+s.display_order+'</small></div><span class="nh-chip">'+(s.is_published?"Published":"Draft")+'</span><div class="nh-row-actions"><button class="btn nh-shelf-edit" type="button">Edit</button><button class="btn nh-shelf-items" type="button">Items</button><button class="btn nh-shelf-delete" type="button">Delete</button></div></article>').join("")||'<p class="muted">No editorial shelves yet. Create the first network shelf above.</p>';
+ $("#nh-item-shelf").innerHTML=nhShelves.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.title)+'</option>').join("");
+ $("#nh-shelf-list").querySelectorAll(".nh-shelf-edit").forEach(b=>b.onclick=()=>{const s=nhShelves.find(x=>x.id===b.closest("[data-shelf]").dataset.shelf);if(!s)return;$("#nh-shelf-id").value=s.id;$("#nh-shelf-title").value=s.title;$("#nh-shelf-slug").value=s.slug;$("#nh-shelf-subtitle").value=s.subtitle||"";$("#nh-shelf-type").value=s.shelf_type;$("#nh-shelf-order").value=s.display_order;$("#nh-shelf-published").checked=!!s.is_published;$("#nh-shelf-form").scrollIntoView({behavior:"smooth"});});
+ $("#nh-shelf-list").querySelectorAll(".nh-shelf-items").forEach(b=>b.onclick=()=>{$("#nh-item-shelf").value=b.closest("[data-shelf]").dataset.shelf;nhLoadItems();});
+ $("#nh-shelf-list").querySelectorAll(".nh-shelf-delete").forEach(b=>b.onclick=async()=>{const id=b.closest("[data-shelf]").dataset.shelf;if(!confirm("Delete this editorial shelf and its shelf items?"))return;const {error}=await client.from("crtv_editorial_shelves").delete().eq("id",id);if(error){nhMsg(error.message,"error");return;}await nhLoadShelves();await nhLoadDashboard();nhMsg("Editorial shelf deleted.","ok");});
+}
+async function nhSaveShelf(e){
+ e.preventDefault();const id=$("#nh-shelf-id").value;const payload={title:$("#nh-shelf-title").value.trim(),slug:$("#nh-shelf-slug").value.trim(),subtitle:$("#nh-shelf-subtitle").value.trim()||null,shelf_type:$("#nh-shelf-type").value,display_order:Number($("#nh-shelf-order").value)||100,is_published:$("#nh-shelf-published").checked,updated_at:nhNow()};
+ const q=id?await client.from("crtv_editorial_shelves").update(payload).eq("id",id).select("id").maybeSingle():await client.from("crtv_editorial_shelves").insert(payload).select("id").maybeSingle();
+ if(q.error){nhMsg("Shelf save failed: "+q.error.message,"error");return;}if(!q.data){nhMsg("Shelf was not saved. Check administrator permissions.","error");return;}nhClearShelfForm();await nhLoadShelves();await nhLoadDashboard();nhMsg("Editorial shelf saved.","ok");
+}
+async function nhLoadItems(){
+ const shelfId=$("#nh-item-shelf").value;if(!shelfId){$("#nh-item-list").innerHTML='<p class="muted">Create a shelf first.</p>';return;}
+ const {data,error}=await client.from("crtv_editorial_shelf_items").select("*").eq("shelf_id",shelfId).order("display_order");
+ if(error){$("#nh-item-list").innerHTML='<p class="message error">'+esc(error.message)+'</p>';return;}
+ $("#nh-item-list").innerHTML=(data||[]).map(i=>'<article class="nh-row" data-item="'+esc(i.id)+'"><div class="nh-row-main"><b>'+esc(i.title_override||i.item_key)+'</b><small>'+esc(i.item_type)+' · '+esc(i.item_key)+' · order '+i.display_order+'</small></div><span class="nh-chip">'+(i.is_visible?"Visible":"Hidden")+'</span><div class="nh-row-actions"><button class="btn nh-item-toggle" type="button">'+(i.is_visible?"Hide":"Show")+'</button><button class="btn nh-item-delete" type="button">Delete</button></div></article>').join("")||'<p class="muted">This shelf has no content items yet.</p>';
+ $("#nh-item-list").querySelectorAll(".nh-item-toggle").forEach(b=>b.onclick=async()=>{const row=b.closest("[data-item]"),visible=b.textContent==="Show";const {error}=await client.from("crtv_editorial_shelf_items").update({is_visible:visible,updated_at:nhNow()}).eq("id",row.dataset.item);if(error){nhMsg(error.message,"error");return;}await nhLoadItems();});
+ $("#nh-item-list").querySelectorAll(".nh-item-delete").forEach(b=>b.onclick=async()=>{if(!confirm("Remove this item from the shelf?"))return;const {error}=await client.from("crtv_editorial_shelf_items").delete().eq("id",b.closest("[data-item]").dataset.item);if(error){nhMsg(error.message,"error");return;}await nhLoadItems();});
+}
+async function nhAddItem(e){
+ e.preventDefault();const payload={shelf_id:$("#nh-item-shelf").value,item_type:$("#nh-item-type").value,item_key:$("#nh-item-key").value.trim(),title_override:$("#nh-item-title").value.trim()||null,image_url:$("#nh-item-image").value.trim()||null,display_order:Number($("#nh-item-order").value)||100};
+ const {error}=await client.from("crtv_editorial_shelf_items").insert(payload);if(error){nhMsg("Shelf item could not be added: "+error.message,"error");return;}e.currentTarget.reset();await nhLoadItems();nhMsg("Content added to editorial shelf.","ok");
+}
+async function nhLoadCreators(){
+ const [profiles,subs]=await Promise.all([
+  client.from("crtv_creator_profiles").select("*").order("display_name"),
+  client.from("crtv_playlist_submissions").select("id,creator_name,contact_email,youtube_channel_url,playlist_url,category,description,status,admin_notes,submitted_at").order("submitted_at",{ascending:false}).limit(250)
+ ]);
+ if(profiles.error)throw profiles.error;if(subs.error)throw subs.error;nhCreators=profiles.data||[];
+ $("#nh-creator-list").innerHTML=nhCreators.map(c=>'<article class="nh-row" data-creator="'+esc(c.id)+'"><div class="nh-row-main"><b>'+esc(c.display_name)+'</b><small>'+esc(c.slug)+' · '+esc(c.youtube_channel_url||"No YouTube URL")+'</small></div><span class="nh-chip">'+esc(c.approval_status)+(c.is_published?" · public":"")+'</span><div class="nh-row-actions"><button class="btn nh-creator-edit" type="button">Edit</button><button class="btn nh-creator-approve" type="button">Approve & publish</button><button class="btn nh-creator-delete" type="button">Delete</button></div></article>').join("")||'<p class="muted">No creator profiles yet. Approve a creator request or create a profile.</p>';
+ $("#nh-submission-list").innerHTML=(subs.data||[]).map(s=>'<article class="nh-row" data-submission="'+esc(s.id)+'"><div class="nh-row-main"><b>'+esc(s.creator_name)+'</b><small>'+esc(s.category||"Uncategorized")+' · '+esc(s.youtube_channel_url||"No channel URL")+' · '+esc(s.status)+'</small><small>'+esc(s.description||"")+'</small></div><span class="nh-chip">'+esc(s.status)+'</span><div class="nh-row-actions"><button class="btn nh-sub-approve" type="button">Approve & create profile</button><button class="btn nh-sub-decline" type="button">Decline</button></div></article>').join("")||'<p class="muted">No creator requests found.</p>';
+ $("#nh-creator-list").querySelectorAll(".nh-creator-edit").forEach(b=>b.onclick=()=>{const c=nhCreators.find(x=>x.id===b.closest("[data-creator]").dataset.creator);if(!c)return;$("#nh-creator-id").value=c.id;$("#nh-creator-name").value=c.display_name;$("#nh-creator-slug").value=c.slug;$("#nh-creator-youtube").value=c.youtube_channel_url||"";$("#nh-creator-website").value=c.website_url||"";$("#nh-creator-avatar").value=c.avatar_url||"";$("#nh-creator-cover").value=c.cover_url||"";$("#nh-creator-bio").value=c.bio||"";$("#nh-creator-published").checked=!!c.is_published;$("#nh-creator-form").scrollIntoView({behavior:"smooth"});});
+ $("#nh-creator-list").querySelectorAll(".nh-creator-approve").forEach(b=>b.onclick=async()=>{const c=nhCreators.find(x=>x.id===b.closest("[data-creator]").dataset.creator);if(!c)return;const {error}=await client.from("crtv_creator_profiles").update({approval_status:"approved",is_published:true,approved_at:nhNow(),updated_at:nhNow()}).eq("id",c.id);if(error){nhMsg(error.message,"error");return;}await nhLoadCreators();await nhLoadDashboard();nhMsg("Creator approved and profile published.","ok");});
+ $("#nh-creator-list").querySelectorAll(".nh-creator-delete").forEach(b=>b.onclick=async()=>{if(!confirm("Delete this creator profile?"))return;const {error}=await client.from("crtv_creator_profiles").delete().eq("id",b.closest("[data-creator]").dataset.creator);if(error){nhMsg(error.message,"error");return;}await nhLoadCreators();await nhLoadDashboard();});
+ $("#nh-submission-list").querySelectorAll(".nh-sub-approve").forEach(b=>b.onclick=async()=>{const id=b.closest("[data-submission]").dataset.submission;const s=(subs.data||[]).find(x=>x.id===id);if(!s)return;const base=(s.creator_name||"creator").toLowerCase().replace(/[^a-z0-9_-]+/g,"-").replace(/^-|-$/g,"").slice(0,70)||"creator";let slug=base,n=2;while(nhCreators.some(c=>c.slug===slug))slug=base+"-"+n++;
+ const {data:{user}}=await client.auth.getUser();const profile={owner_user_id:user?.id||null,slug,display_name:s.creator_name,bio:s.description||"",youtube_channel_url:s.youtube_channel_url||null,approval_status:"approved",is_published:true,approved_at:nhNow()};
+ const created=await client.from("crtv_creator_profiles").insert(profile).select("id").maybeSingle();if(created.error){nhMsg("Profile creation failed: "+created.error.message,"error");return;}
+ const upd=await client.from("crtv_playlist_submissions").update({status:"approved",reviewed_at:nhNow(),reviewed_by:user?.id||null}).eq("id",id);if(upd.error){nhMsg("Profile created, but request status update failed: "+upd.error.message,"error");return;}await nhLoadCreators();await nhLoadDashboard();nhMsg("Creator request approved and public profile created. Existing playlist submission remains available for channel setup.","ok");});
+ $("#nh-submission-list").querySelectorAll(".nh-sub-decline").forEach(b=>b.onclick=async()=>{const id=b.closest("[data-submission]").dataset.submission,notes=prompt("Optional reason / admin note:","");if(notes===null)return;const {data:{user}}=await client.auth.getUser();const {error}=await client.from("crtv_playlist_submissions").update({status:"declined",admin_notes:notes,reviewed_at:nhNow(),reviewed_by:user?.id||null}).eq("id",id);if(error){nhMsg(error.message,"error");return;}await nhLoadCreators();await nhLoadDashboard();nhMsg("Creator request marked declined.","ok");});
+ const pick=$("#nh-spotlight-creator");pick.innerHTML=nhCreators.filter(c=>c.approval_status==="approved").map(c=>'<option value="'+esc(c.id)+'">'+esc(c.display_name)+'</option>').join("");
+}
+async function nhSaveCreator(e){
+ e.preventDefault();const id=$("#nh-creator-id").value;const name=$("#nh-creator-name").value.trim(),slug=$("#nh-creator-slug").value.trim();const payload={display_name:name,slug,youtube_channel_url:$("#nh-creator-youtube").value.trim()||null,website_url:$("#nh-creator-website").value.trim()||null,avatar_url:$("#nh-creator-avatar").value.trim()||null,cover_url:$("#nh-creator-cover").value.trim()||null,bio:$("#nh-creator-bio").value.trim()||null,is_published:$("#nh-creator-published").checked,approval_status:"approved",approved_at:nhNow(),updated_at:nhNow()};
+ const q=id?await client.from("crtv_creator_profiles").update(payload).eq("id",id).select("id").maybeSingle():await client.from("crtv_creator_profiles").insert(payload).select("id").maybeSingle();
+ if(q.error){nhMsg("Creator profile could not be saved: "+q.error.message,"error");return;}if(!q.data){nhMsg("No creator profile was saved.","error");return;}nhClearCreatorForm();await nhLoadCreators();await nhLoadDashboard();nhMsg("Creator profile saved.","ok");
+}
+async function nhLoadSpotlight(){
+ const {data,error}=await client.from("crtv_editorial_shelves").select("id").eq("slug","raven-spotlight").maybeSingle();if(error)throw error;
+ if(!data){$("#nh-spotlight-list").innerHTML='<p class="muted">No Raven Spotlight shelf yet. Schedule a creator above to create it automatically.</p>';return;}
+ const q=await client.from("crtv_editorial_shelf_items").select("*,crtv_creator_profiles(display_name,slug)").eq("shelf_id",data.id).order("display_order");if(q.error)throw q.error;nhSpotlightItems=q.data||[];
+ $("#nh-spotlight-list").innerHTML=nhSpotlightItems.map(i=>'<article class="nh-row" data-spotlight="'+esc(i.id)+'"><div class="nh-row-main"><b>'+esc(i.title_override||i.crtv_creator_profiles?.display_name||i.item_key)+'</b><small>'+esc(i.starts_at?new Date(i.starts_at).toLocaleString():"No start")+' · '+esc(i.ends_at?new Date(i.ends_at).toLocaleString():"No end")+'</small></div><span class="nh-chip">'+(i.is_visible?"Scheduled / visible":"Hidden")+'</span><div class="nh-row-actions"><button class="btn nh-spotlight-remove" type="button">Remove</button></div></article>').join("")||'<p class="muted">No Raven Spotlight features scheduled.</p>';
+ $("#nh-spotlight-list").querySelectorAll(".nh-spotlight-remove").forEach(b=>b.onclick=async()=>{if(!confirm("Remove this Raven Spotlight feature?"))return;const {error}=await client.from("crtv_editorial_shelf_items").delete().eq("id",b.closest("[data-spotlight]").dataset.spotlight);if(error){nhMsg(error.message,"error");return;}await nhLoadSpotlight();});
+}
+async function nhScheduleSpotlight(e){
+ e.preventDefault();const creatorId=$("#nh-spotlight-creator").value;if(!creatorId){nhMsg("Create or approve a creator profile first.","error");return;}
+ const creator=nhCreators.find(c=>c.id===creatorId);if(!creator)return;
+ let shelf=await client.from("crtv_editorial_shelves").select("id").eq("slug","raven-spotlight").maybeSingle();if(shelf.error){nhMsg(shelf.error.message,"error");return;}
+ let shelfId=shelf.data?.id;
+ if(!shelfId){const made=await client.from("crtv_editorial_shelves").insert({slug:"raven-spotlight",title:"The Raven Spotlight",subtitle:"Creators worth discovering",shelf_type:"spotlight",display_order:20,is_published:true}).select("id").single();if(made.error){nhMsg(made.error.message,"error");return;}shelfId=made.data.id;}
+ const start=$("#nh-spotlight-start").value?new Date($("#nh-spotlight-start").value).toISOString():null,end=$("#nh-spotlight-end").value?new Date($("#nh-spotlight-end").value).toISOString():null;
+ if(start&&end&&new Date(end)<=new Date(start)){nhMsg("Spotlight end must be after its start.","error");return;}
+ const {error}=await client.from("crtv_editorial_shelf_items").insert({shelf_id:shelfId,item_type:"creator",item_key:creator.id,title_override:$("#nh-spotlight-title").value.trim()||null,display_order:10,is_visible:true,starts_at:start,ends_at:end});
+ if(error){nhMsg("Spotlight could not be scheduled: "+error.message,"error");return;}e.currentTarget.reset();await nhLoadSpotlight();nhMsg("Raven Spotlight scheduled in the shared editorial system.","ok");
+}
+async function nhRefreshAll(){
+ try{await nhLoadDashboard();await nhLoadSettings();await nhLoadShelves();await nhLoadCreators();await nhLoadSpotlight();}catch(error){nhMsg("Network Headquarters could not load: "+error.message,"error");}
+}
+function nhBind(){
+ $("#nh-refresh")?.addEventListener("click",nhRefreshAll);$("#nh-editorial-refresh")?.addEventListener("click",async()=>{try{await nhLoadShelves();await nhLoadItems();}catch(e){nhMsg(e.message,"error");}});
+ $("#nh-creators-refresh")?.addEventListener("click",async()=>{try{await nhLoadCreators();await nhLoadDashboard();}catch(e){nhMsg(e.message,"error");}});
+ $("#nh-spotlight-refresh")?.addEventListener("click",nhLoadSpotlight);$("#nh-settings-form")?.addEventListener("submit",nhSaveSettings);$("#nh-shelf-form")?.addEventListener("submit",nhSaveShelf);$("#nh-shelf-reset")?.addEventListener("click",nhClearShelfForm);$("#nh-item-shelf")?.addEventListener("change",nhLoadItems);$("#nh-item-form")?.addEventListener("submit",nhAddItem);$("#nh-creator-form")?.addEventListener("submit",nhSaveCreator);$("#nh-creator-reset")?.addEventListener("click",nhClearCreatorForm);$("#nh-spotlight-form")?.addEventListener("submit",nhScheduleSpotlight);
+}
+
 async function enter(user){
  if(!allowed(user)){if(broadcastRefreshTimer){clearInterval(broadcastRefreshTimer);broadcastRefreshTimer=null;}await client.auth.signOut();showDashboard(false);notice("Access denied. This account is not assigned a network_admin or network_owner app_metadata role.","error");return;}
- showDashboard(true);startAudienceRealtime();notice("Authenticated as "+user.email+".","ok");
- try{await loadYouTubeAccounts();await loadYouTubeAccounts();await loadChannels();await loadHeroBanners();await loadPrograms();await loadPlayout();await loadBroadcastStatus();await loadAnalytics();await loadPerformance();await loadTvMembers();await loadTvMembers();await loadPlaylistSubmissions();}catch(e){notice("Database setup required: "+e.message+". Apply supabase/schema.sql plus both CrowRules TV 3.0 migrations, then check Data API access.","error");}
+ showDashboard(true);startAudienceRealtime();nhBind();notice("Authenticated as "+user.email+".","ok");
+ try{await nhRefreshAll();await loadYouTubeAccounts();await loadYouTubeAccounts();await loadChannels();await loadHeroBanners();await loadPrograms();await loadPlayout();await loadBroadcastStatus();await loadAnalytics();await loadPerformance();await loadTvMembers();await loadTvMembers();await loadPlaylistSubmissions();}catch(e){notice("Database setup required: "+e.message+". Apply supabase/schema.sql plus both CrowRules TV 3.0 migrations, then check Data API access.","error");}
  if(broadcastRefreshTimer)clearInterval(broadcastRefreshTimer);
  broadcastRefreshTimer=setInterval(async()=>{if(broadcastRefreshBusy||!client)return;broadcastRefreshBusy=true;try{await loadBroadcastStatus();await loadAnalytics();await loadPerformance();}catch(e){console.warn("Mission Control refresh failed:",e.message);}finally{broadcastRefreshBusy=false;}},15000);
 }
