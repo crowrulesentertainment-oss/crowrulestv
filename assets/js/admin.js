@@ -190,6 +190,9 @@ async function deleteChannel(event){
    ["playout queue",()=>client.from("crtv_playout_schedule").delete().eq("channel_id",id)],
    ["playlists",()=>client.from("crtv_channel_playlists").delete().eq("channel_id",id)],
    ["fallback settings",()=>client.from("crtv_channel_fallbacks").delete().eq("channel_id",id)],
+   ["live viewer sessions",()=>client.from("crtv_viewer_sessions").delete().eq("channel_id",id)],
+   ["viewer heartbeats",()=>client.from("crtv_viewer_heartbeats").delete().eq("channel_id",id)],
+   ["viewer count samples",()=>client.from("crtv_viewer_count_samples").delete().eq("channel_id",id)],
    ["homepage banner links",()=>client.from("crtv_hero_banners").update({channel_id:null}).eq("channel_id",id)],
    ["incident history links",()=>client.from("crtv_incidents").update({channel_id:null}).eq("channel_id",id)]
   ];
