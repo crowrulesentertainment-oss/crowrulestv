@@ -33,7 +33,7 @@ async function memberPanel(){
 }
 async function showcase(){
  if(document.body.dataset.page!=="home"||document.getElementById("crtv-member-showcase"))return;
- const root=document.getElementById("app"),hero=root?.querySelector(".pluto-hero");if(!hero)return;
+ const root=document.getElementById("app"),hero=root?.querySelector(".neo-hero, .pluto-hero");if(!hero)return;
  const [ids,leaders]=await Promise.all([db.from("crtv_member_social_identity").select("user_id,headline,theme_key,featured_achievement_id").eq("showcase_opt_in",true).limit(30),db.from("crtv_crowpass_public_leaderboard").select("username,display_name,points,level_name,badges")]);
  if(ids.error||leaders.error)return;const byUser=new Map((ids.data||[]).map(x=>[x.user_id,x]));const {data:profiles}=await db.from("tv_public_member_profiles").select("id,username").in("id",(ids.data||[]).map(x=>x.user_id));const usernames=new Map((profiles||[]).map(x=>[x.id,x.username]));
  const rows=(leaders.data||[]).filter(x=>Array.from(usernames.values()).includes(x.username)).slice(0,12);if(!rows.length)return;
