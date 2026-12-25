@@ -26,7 +26,7 @@ function style(){
 }
 async function loadHomePoll(){
  if(homeBusy||document.body.dataset.page!=="home")return;
- var root=document.getElementById("app"),hero=root&&root.querySelector(".pluto-hero"),db=safeClient();if(!hero||!db)return;homeBusy=true;
+ var root=document.getElementById("app"),hero=root&&root.querySelector(".neo-hero, .pluto-hero"),db=safeClient();if(!hero||!db)return;homeBusy=true;
  try{
   var now=new Date().toISOString();
   var result=await db.from("crtv_community_polls").select("id,question,description,starts_at,ends_at,status,show_results_before_close").eq("is_published",true).in("status",["scheduled","open"]).lte("starts_at",now).gt("ends_at",now).order("created_at",{ascending:false}).limit(1).maybeSingle();
@@ -61,7 +61,7 @@ function levelFor(points){
 }
 async function loadCommunityPulse(){
  if(document.body.dataset.page!=="home"||pulseBusy)return;
- var db=safeClient(),root=document.getElementById("app"),hero=root&&root.querySelector(".pluto-hero");if(!db||!hero)return;pulseBusy=true;
+ var db=safeClient(),root=document.getElementById("app"),hero=root&&root.querySelector(".neo-hero, .pluto-hero");if(!db||!hero)return;pulseBusy=true;
  try{
  var mount=document.getElementById("crtv-community-pulse");
  if(!mount){mount=document.createElement("section");mount.id="crtv-community-pulse";mount.className="crtv-community";var poll=document.getElementById("crtv-community-poll");(poll||hero).insertAdjacentElement("afterend",mount);}
@@ -138,7 +138,7 @@ function renderCrowPass(){
 
 async function loadAwardResults(){
  if(document.body.dataset.page!=="home"||document.getElementById("crtv-award-results"))return;
- var db=safeClient(),root=document.getElementById("app"),hero=root&&root.querySelector(".pluto-hero");if(!db||!hero)return;
+ var db=safeClient(),root=document.getElementById("app"),hero=root&&root.querySelector(".neo-hero, .pluto-hero");if(!db||!hero)return;
  var seasons=await db.from("crtv_award_seasons").select("id,title,description,status").in("status",["voting_closed","archived"]).order("created_at",{ascending:false}).limit(1);
  if(seasons.error||!seasons.data||!seasons.data.length)return;
  var season=seasons.data[0],[cats,nominees,results]=await Promise.all([
@@ -154,7 +154,7 @@ async function loadAwardResults(){
 
 async function loadAwardVoting(){
  if(document.body.dataset.page!=="home"||document.getElementById("crtv-award-voting"))return;
- var db=safeClient(),root=document.getElementById("app"),hero=root&&root.querySelector(".pluto-hero");if(!db||!hero)return;
+ var db=safeClient(),root=document.getElementById("app"),hero=root&&root.querySelector(".neo-hero, .pluto-hero");if(!db||!hero)return;
  var seasonResult=await db.from("crtv_award_seasons").select("id,title,description,voting_opens_at,voting_closes_at,status").eq("status","voting_open").lte("voting_opens_at",new Date().toISOString()).gt("voting_closes_at",new Date().toISOString()).order("voting_closes_at").limit(1).maybeSingle();
  if(seasonResult.error||!seasonResult.data)return;
  var season=seasonResult.data;
@@ -184,7 +184,7 @@ async function renderCrowPassChallenges(dashboard,db,user){
 
 async function loadAnnualCeremony(){
  if(document.body.dataset.page!=="home"||document.getElementById("crtv-annual-ceremony"))return;
- var db=safeClient(),root=document.getElementById("app"),hero=root&&root.querySelector(".pluto-hero");if(!db||!hero)return;
+ var db=safeClient(),root=document.getElementById("app"),hero=root&&root.querySelector(".neo-hero, .pluto-hero");if(!db||!hero)return;
  var r=await db.from("crtv_award_seasons").select("title,description,ceremony_at,ceremony_timezone,ceremony_location,ceremony_stream_url,ceremony_notes").eq("ceremony_is_published",true).not("ceremony_at","is",null).order("ceremony_at",{ascending:false}).limit(1).maybeSingle();
  if(r.error||!r.data)return;var s=r.data,d=new Date(s.ceremony_at),mount=document.createElement("section");mount.id="crtv-annual-ceremony";mount.className="crtv-community";
  mount.innerHTML='<article class="crtv-community-card"><div class="crtv-community-kicker">AN ANNUAL CELEBRATION OF OUR COMMUNITY</div><h2>'+esc(s.title)+'</h2><p>'+esc(s.description||"Celebrating the creators, programs and members who make CrowRules TV a community-powered network.")+'</p><div class="crtv-crowpass-points" style="font-size:22px">'+d.toLocaleString(undefined,{dateStyle:"full",timeStyle:"short",timeZone:s.ceremony_timezone||"America/Los_Angeles"})+'</div>'+(s.ceremony_location?'<p>'+esc(s.ceremony_location)+'</p>':"")+(s.ceremony_notes?'<p>'+esc(s.ceremony_notes)+'</p>':"")+(s.ceremony_stream_url?'<a class="crtv-community-cta" href="'+esc(s.ceremony_stream_url)+'" target="_blank" rel="noopener">WATCH THE CEREMONY</a>':"")+'</article>';
@@ -194,7 +194,7 @@ async function loadAnnualCeremony(){
 
 async function loadHallOfFame(){
  if(document.body.dataset.page!=="home"||document.getElementById("crtv-hall-of-fame"))return;
- var db=safeClient(),root=document.getElementById("app"),hero=root&&root.querySelector(".pluto-hero");if(!db||!hero)return;
+ var db=safeClient(),root=document.getElementById("app"),hero=root&&root.querySelector(".neo-hero, .pluto-hero");if(!db||!hero)return;
  var r=await db.from("crtv_hall_of_fame").select("display_name,member_username,honor_title,citation,award_year,image_url,profile_url").eq("is_published",true).order("award_year",{ascending:false}).order("display_order").limit(12);
  if(r.error||!r.data||!r.data.length)return;
  var mount=document.createElement("section");mount.id="crtv-hall-of-fame";mount.className="crtv-community";
@@ -203,7 +203,7 @@ async function loadHallOfFame(){
 }
 async function loadCreatorAppreciation(){
  if(document.body.dataset.page!=="home"||document.getElementById("crtv-creator-appreciation"))return;
- var db=safeClient(),root=document.getElementById("app"),hero=root&&root.querySelector(".pluto-hero");if(!db||!hero)return;
+ var db=safeClient(),root=document.getElementById("app"),hero=root&&root.querySelector(".neo-hero, .pluto-hero");if(!db||!hero)return;
  var r=await db.from("crtv_creator_profiles").select("id,display_name,bio,avatar_url,cover_url,youtube_channel_url,website_url").eq("approval_status","approved").eq("is_published",true).order("display_name").limit(30);
  if(r.error||!r.data||!r.data.length)return;
  var totals=await db.from("crtv_creator_appreciation_totals").select("creator_profile_id,appreciation_points,appreciation_count");
@@ -216,7 +216,7 @@ async function loadCreatorAppreciation(){
 
 function boot(){
  style();
- if(document.body.dataset.page==="home"){loadHomePoll();loadCommunityPulse();loadAwardVoting();loadAwardResults();loadAnnualCeremony();loadHallOfFame();loadCreatorAppreciation();homeTimer=setInterval(function(){loadHomePoll();loadCommunityPulse();loadAwardVoting();loadAwardResults();loadAnnualCeremony();loadHallOfFame();loadCreatorAppreciation();},30000);var homeRoot=document.getElementById("app");if(homeRoot){var homeObserver=new MutationObserver(function(){if(homeRoot.querySelector(".pluto-hero")){if(!document.getElementById("crtv-community-poll"))loadHomePoll();if(!document.getElementById("crtv-community-pulse"))loadCommunityPulse();if(!document.getElementById("crtv-award-voting"))loadAwardVoting();if(!document.getElementById("crtv-award-results"))loadAwardResults();if(!document.getElementById("crtv-annual-ceremony"))loadAnnualCeremony();if(!document.getElementById("crtv-hall-of-fame"))loadHallOfFame();if(!document.getElementById("crtv-creator-appreciation"))loadCreatorAppreciation();}});homeObserver.observe(homeRoot,{childList:true,subtree:true});}}
+ if(document.body.dataset.page==="home"){loadHomePoll();loadCommunityPulse();loadAwardVoting();loadAwardResults();loadAnnualCeremony();loadHallOfFame();loadCreatorAppreciation();homeTimer=setInterval(function(){loadHomePoll();loadCommunityPulse();loadAwardVoting();loadAwardResults();loadAnnualCeremony();loadHallOfFame();loadCreatorAppreciation();},30000);var homeRoot=document.getElementById("app");if(homeRoot){var homeObserver=new MutationObserver(function(){if(homeRoot.querySelector(".neo-hero, .pluto-hero")){if(!document.getElementById("crtv-community-poll"))loadHomePoll();if(!document.getElementById("crtv-community-pulse"))loadCommunityPulse();if(!document.getElementById("crtv-award-voting"))loadAwardVoting();if(!document.getElementById("crtv-award-results"))loadAwardResults();if(!document.getElementById("crtv-annual-ceremony"))loadAnnualCeremony();if(!document.getElementById("crtv-hall-of-fame"))loadHallOfFame();if(!document.getElementById("crtv-creator-appreciation"))loadCreatorAppreciation();}});homeObserver.observe(homeRoot,{childList:true,subtree:true});}}
  if(document.body.dataset.page==="channel")recordChannelVisit();
  if(document.body.dataset.page==="membership"){
   var observer=new MutationObserver(function(){renderCrowPass();});
