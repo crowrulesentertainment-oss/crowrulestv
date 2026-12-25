@@ -33,3 +33,17 @@ Public visitors can read only published content. Only authenticated users whose 
 5. Add trending, voting, CrowPass and event workflows on top of these shared records.
 
 The schema is the foundation only: the migration does not claim that the future management screens or public experiences are already implemented.
+
+## Public Network Experience Integration
+
+The public homepage now reads published Network Headquarters content from the shared Supabase project:
+
+- Published editorial shelves and their visible, currently scheduled items.
+- Approved and published creator profiles, including creator subscribe links.
+- Raven Spotlight entries, resolved against approved public creator profiles.
+- Channel, program and event shelf items resolved to their public destinations.
+- Live refresh through Supabase Realtime, with a 30-second polling fallback.
+
+The five public editorial tables are enabled in the `supabase_realtime` publication. Public visibility continues to be controlled by the existing RLS policies; the browser uses only the publishable key.
+
+Mission Control remains the publishing interface. Draft/unpublished shelves, hidden or out-of-window items, and unapproved/unpublished creators are not rendered publicly.
