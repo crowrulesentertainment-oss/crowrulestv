@@ -235,3 +235,35 @@ Community Experience 2.5 adds member-controlled social identity, collectible dig
 - `supabase/migrations/20261224_crtv_community_experience_2_5.sql`
 
 The database objects and starter catalogue were applied and verified. Frontend JavaScript syntax and signed-in browser flows still require final validation with a test member and network administrator.
+
+
+## Community Experience 2.6 — CrowPass Connections & Creator Updates
+
+Community Experience 2.6 adds creator follows, a personalized update feed, creator-owned announcements and Mission Control moderation.
+
+### Member features
+- Active free CrowRules TV members can follow or unfollow approved, published creator profiles.
+- The membership dashboard shows the member's followed creators and a personal feed of their published updates.
+- Follow relationships are private to the member; no public follower graph or member-to-member contact details are exposed.
+- Creator updates support a 120-character title, 2,000-character message, optional HTTPS/HTTP link, draft state and publish state.
+- Homepage Creator Updates shows recent announcements from approved, published creators and links back to free membership for following.
+
+### Creator publishing
+- Only the owner of an approved, published creator profile can create and manage that profile's updates.
+- Creators can save drafts or publish immediately from the membership dashboard.
+- Network administrators and owners can moderate all updates in Mission Control: publish, pause or delete.
+
+### Database and privacy
+- Added `crtv_member_creator_follows` and `crtv_creator_updates`.
+- RLS enabled on both tables; direct member follow writes are limited to the signed-in member and active TV membership.
+- Public update reads are limited to published posts from approved, published creators.
+- Creator draft and edit access is limited to the matching `owner_user_id`; network administration uses trusted `app_metadata.role`.
+- Follows are not public. No email addresses, user IDs, or private membership data are displayed.
+- Both tables are included in the Realtime publication.
+
+### Files
+- `assets/js/connections.js`
+- `assets/js/connections-admin.js`
+- `supabase/migrations/20261224_crtv_community_experience_2_6.sql`
+
+The database migration has been applied. Frontend syntax checks and signed-in creator/member browser flows remain to be completed.
