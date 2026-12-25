@@ -71,7 +71,8 @@ Implemented as an additive layer on the existing CROW free membership and Networ
 - Public poll results are served from `crtv_community_poll_totals`, an aggregate-only table. Individual vote rows and voter identities are not exposed to anonymous visitors.
 - Live results can be hidden until a poll closes using `show_results_before_close`.
 - Membership dashboard displays a member's earned CrowPass badges and points.
-- The first successful poll vote automatically awards the Community Voice achievement.
+- New free membership profiles automatically receive First Look; the first successful poll vote automatically awards Community Voice.
+- Members who opt into a public profile can display CrowPass points and earned badges on their public profile. Private profiles remain excluded from the public recognition view.
 - CrowPass is a free recognition system, not a paid tier or purchasable points system.
 
 ### Mission Control
@@ -93,6 +94,7 @@ Implemented as an additive layer on the existing CROW free membership and Networ
 ### Files
 - `assets/js/community-experience.js`
 - `assets/js/community-admin.js`
+- `assets/js/public-profiles.js` (public badge display)
 - `supabase/migrations/20261224_crtv_community_experience_2_0.sql`
 
 The migration was applied to the CrowRules TV Supabase project. Database checks confirmed the aggregate table, one-vote index, totals trigger and six active starter achievements. The public/member/admin browser flows have been committed but still require a signed-in browser walkthrough with a test member and network administrator.
