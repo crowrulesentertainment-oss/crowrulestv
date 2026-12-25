@@ -108,7 +108,7 @@ begin
   if c.promotion_enabled then
    for v_premiere in select pr.id,pr.title,pr.starts_at,pr.is_featured from public.crtv_programs pr where pr.channel_id=c.id and pr.is_published and pr.starts_at>now() and pr.starts_at<now()+interval '7 days'
     and not exists(select 1 from public.crtv_premiere_promotions pp where pp.program_id=pr.id and pp.is_published)
-    and not exists(select 1 from public.crtv_programming_recommendations rr where rr.program_id=pr.id and rr.recommendation_type='promote_premiere' and rr.status='pending')
+    and not exists(select 1 from public.crtv_programming_recommendations rr where rr.program_id=pr.id and rr.recommendation_type='promote_premiere' and rr.status in ('dismissed','accepted') and rr.generated_at>now()-interval '30 days')
     order by pr.is_featured desc,pr.starts_at limit 2
    loop
     insert into public.crtv_programming_recommendations(channel_id,recommendation_type,program_id,suggested_start,score,title,rationale,evidence)
