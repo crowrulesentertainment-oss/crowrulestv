@@ -219,6 +219,40 @@
     });
     return playlistIframeApiPromise;
   }
+  async function initRoundRobinScheduledPlayback(){
+    const frame=$("#crtv-channel-iframe");
+    if(!frame||frame.dataset.playlistRotation!=="round_robin"||frame.dataset.scheduledVideo!=="true"||frame.dataset.roundRobinScheduledStarted)return;
+    const channelId=new URLSearchParams(location.search).get("id");
+    const currentChannel=data.channels.find(item=>item.id===channelId);
+    const current=currentChannel?.currentProgram;
+    if(!current?.video_id)return;
+    const queue=(data.schedule||[]).filter(item=>item.channel_id===channelId&&item.video_id&&new Date(item.ends_at).getTime()>Date.now()).sort((a,b)=>new Date(a.starts_at)-new Date(b.starts_at));
+    if(!queue.length)return;
+    frame.dataset.roundRobinScheduledStarted="pending";
+    try{
+      await loadPlaylistIframeApi();
+      if(!window.YT?.Player)throw new Error("YouTube player controls are unavailable.");
+      let player=null,lastProgramId="",disposed=false,timer=null;
+      const activeProgram=()=>queue.find(item=>new Date(item.starts_at).getTime()<=Date.now()&&new Date(item.ends_at).getTime()>Date.now())||null;
+      const syncProgram=()=>{
+        if(disposed||!player)return;
+        const item=activeProgram();
+        if(!item){timer=setTimeout(syncProgram,1000);return;}
+        if(item.id!==lastProgramId){
+          lastProgramId=item.id;
+          const elapsed=Math.max(0,Math.floor((Date.now()-new Date(item.starts_at).getTime())/1000));
+          player.loadVideoById({videoId:item.video_id,startSeconds:elapsed});
+        }
+        const untilEnd=new Date(item.ends_at).getTime()-Date.now();
+        timer=setTimeout(syncProgram,Math.max(250,Math.min(1000,untilEnd)));
+      };
+      player=new YT.Player(frame,{events:{
+        onReady:event=>{player=event.target;try{player.setShuffle(false);}catch{}syncProgram();frame.dataset.roundRobinScheduledStarted="ready";},
+        onError:event=>{console.warn("CrowRules TV scheduled round-robin playback error:",event.data);lastProgramId="";timer=setTimeout(syncProgram,1500);}
+      }});
+      window.addEventListener("pagehide",()=>{disposed=true;if(timer)clearTimeout(timer);try{player?.destroy();}catch{}},{once:true});
+    }catch(error){frame.dataset.roundRobinScheduledStarted="failed";console.warn("CrowRules TV could not start schedule-driven round-robin playback:",error);}
+  }
   async function initRoundRobinPlaylistPlayback(){
     const frame=$("#crtv-channel-iframe");
     if(!frame||frame.dataset.playlistRotation!=="round_robin"||frame.dataset.liveYoutube==="true"||frame.dataset.scheduledVideo==="true"||frame.dataset.roundRobinStarted)return;
@@ -312,7 +346,7 @@
     $("#menu-toggle")?.addEventListener("click",()=>$("#main-nav")?.classList.toggle("open"));
     enhance();
     if(page==="home")document.querySelectorAll(".top-channels-section").forEach(section=>{const rail=section.querySelector(".top-channels-rail");section.querySelectorAll("[data-rail-direction]").forEach(button=>button.addEventListener("click",()=>{if(rail)rail.scrollBy({left:Number(button.dataset.railDirection)*Math.max(260,rail.clientWidth*.82),behavior:"smooth"});}));});
-    if(page==="channel"){initChannelStreamPlayer();initRoundRobinPlaylistPlayback();initChannelPlaylistOrder();}
+    if(page==="channel"){initChannelStreamPlayer();initRoundRobinScheduledPlayback();initRoundRobinPlaylistPlayback();initChannelPlaylistOrder();}
     if(page==="home") startHomeHeroRotation();
     if(page==="guide"){
       if(!guideClockTimer)guideClockTimer=setInterval(()=>{if(page==="guide"&&!document.hidden)render();},30000);
