@@ -201,11 +201,11 @@
   function loadPlaylistIframeApi(){
     if(window.YT?.Player)return Promise.resolve(window.YT);
     if(playlistIframeApiPromise)return playlistIframeApiPromise;
-    playlistIframeApiPromise=new Promise(resolve=>{
+    playlistIframeApiPromise=new Promise((resolve,reject)=>{
       const previous=window.onYouTubeIframeAPIReady;
       window.onYouTubeIframeAPIReady=()=>{try{previous?.();}catch(error){console.warn("Previous YouTube API callback failed:",error);}resolve(window.YT);};
       if(!document.querySelector('script[data-crtv-youtube-api]')){
-        const script=document.createElement("script");script.src="https://www.youtube.com/iframe_api";script.async=true;script.dataset.crtvYoutubeApi="1";script.onerror=()=>{playlistIframeApiPromise=null;};document.head.append(script);
+        const script=document.createElement("script");script.src="https://www.youtube.com/iframe_api";script.async=true;script.dataset.crtvYoutubeApi="1";script.onerror=()=>{playlistIframeApiPromise=null;reject(new Error("YouTube player API failed to load."));};document.head.append(script);
       }
     });
     return playlistIframeApiPromise;
@@ -222,7 +222,6 @@
           onReady:event=>{
             let attempts=0;
             const applyOrder=()=>{
-              if(!frame.isConnected)return;
               const ids=event.target.getPlaylist?.()||[];
               if(!ids.length&&attempts++<30){setTimeout(applyOrder,400);return;}
               if(!ids.length){frame.dataset.orderApplied="failed";console.warn("CrowRules TV could not read the YouTube playlist sequence.");return;}
