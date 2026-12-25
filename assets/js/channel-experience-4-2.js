@@ -44,8 +44,10 @@ function togglePip(){
    const style=w.document.createElement("style");style.textContent=":root,html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}body{display:flex;align-items:stretch}iframe{display:block!important;width:100%!important;height:100%!important;min-width:100%!important;min-height:100%!important;border:0!important;flex:1 1 auto}";
    w.document.head.append(style);
    frame.style.cssText="display:block;width:100%;height:100%;min-width:100%;min-height:100%;border:0;flex:1 1 auto";
+   w.document.title="CrowRules TV · Mini-player";
    w.document.body.append(frame);
    pipButtonState("▣ EXIT PICTURE-IN-PICTURE");
+   const note=$("#crtv42-progress-note");if(note)note.textContent="Picture-in-Picture is active. Switch to another browser tab or website and keep watching. Keep this CrowRules TV tab open until you close the mini-player.";
    w.addEventListener("pagehide",restorePipFrame,{once:true});
   }).catch(e=>{restorePipFrame();console.warn("[CrowRules TV] Picture-in-Picture could not open:",e);const note=$("#crtv42-progress-note");if(note)note.textContent="Picture-in-Picture could not open. Check browser permissions and try again.";});
  }catch(e){restorePipFrame();console.warn("[CrowRules TV] PiP failed:",e);}
