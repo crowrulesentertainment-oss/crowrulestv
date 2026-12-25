@@ -144,6 +144,31 @@ async function handleHeroBannerImageUpload(event){
 }
 function bannerDateValue(value){if(!value)return "";const d=new Date(value);return Number.isNaN(d.getTime())?"":new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);}
 function resetHeroBannerForm(){const form=$("#hero-banner-form");if(!form)return;form.reset();$("#hero-banner-id").value="";$("#hero-banner-eyebrow").value="CROWRULES TV · FEATURED";$("#hero-banner-order").value="100";$("#hero-banner-active").checked=true;$("#hero-banner-welcome").checked=false;$("#hero-banner-form-status").textContent="New banner · unsaved";$("#hero-banner-save").textContent="Save hero banner";}
+async function saveChristmasMessageSet(){
+ const button=$("#save-christmas-message-set");if(!button||button.disabled)return;
+ button.disabled=true;const original=button.textContent;button.textContent="Saving Christmas messages…";
+ const eyebrow="CROWRULES TV · CHRISTMAS MESSAGE";
+ const message="From our CrowRules family to yours, wishing you a joyful Christmas filled with peace, laughter, and moments worth sharing. Thank you for being part of our community. Here's to more stories, creators, and memories together.";
+ const image="https://images.unsplash.com/photo-1512389142860-9c449e58a543?auto=format&fit=crop&w=2000&q=85";
+ const windows=[
+  {year:2026,start:"2026-12-24T00:00:00-08:00",end:"2026-12-27T00:00:00-08:00"},
+  {year:2027,start:"2027-12-01T00:00:00-08:00",end:"2027-12-27T00:00:00-08:00"}
+ ];
+ try{
+  const {data:existing,error:readError}=await client.from("crtv_hero_banners").select("id,starts_at").eq("eyebrow",eyebrow);
+  if(readError)throw readError;
+  for(const window of windows){
+   const payload={eyebrow,title:"Merry Christmas from CrowRules TV!",description:message,image_url:image,cta_label:null,cta_url:null,secondary_cta_label:null,secondary_cta_url:null,banner_type:"standard",display_order:1,is_active:true,starts_at:new Date(window.start).toISOString(),ends_at:new Date(window.end).toISOString(),updated_at:new Date().toISOString()};
+   const match=(existing||[]).find(row=>row.starts_at&&new Date(row.starts_at).getUTCFullYear()===window.year);
+   const result=match?await client.from("crtv_hero_banners").update(payload).eq("id",match.id).select("id").maybeSingle():await client.from("crtv_hero_banners").insert(payload).select("id").maybeSingle();
+   if(result.error)throw result.error;
+   if(!result.data)throw new Error("The "+window.year+" Christmas message was not saved. Check administrator permissions.");
+  }
+  notice("Christmas messages saved. The 2026 greeting is scheduled for this holiday, and the 2027 greeting is stored in Mission Control for next year.","ok");
+  await loadHeroBanners();
+ }catch(error){notice("Christmas message save failed: "+error.message,"error");}
+ finally{button.disabled=false;button.textContent=original;}
+}
 async function loadHeroBanners(){
  const host=$("#hero-banner-list");if(!host)return;
  const {data,error}=await client.from("crtv_hero_banners").select("*").order("display_order").order("created_at");
@@ -1030,6 +1055,7 @@ async function init(){
  bindVisualScheduleControls();
  $("#create-channel-form")?.addEventListener("submit",createChannel);
  $("#hero-banner-form")?.addEventListener("submit",saveHeroBanner);
+ $("#save-christmas-message-set")?.addEventListener("click",saveChristmasMessageSet);
  $("#hero-banner-image-file")?.addEventListener("change",handleHeroBannerImageUpload);
  $("#channels-list")?.addEventListener("change",handleChannelAssetUpload);
  $("#hero-banner-reset")?.addEventListener("click",resetHeroBannerForm);
