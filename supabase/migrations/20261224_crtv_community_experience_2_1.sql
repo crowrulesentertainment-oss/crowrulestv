@@ -205,3 +205,52 @@ from public.crtv_community_poll_votes v join private.crtv_crowpass_member_index 
 join public.crtv_crowpass_public_leaderboard l on l.username=i.username
 on conflict(source_type,source_event_id) do nothing;
 commit;
+-- Keep public badge summaries on the deliberately limited opt-in leaderboard table.
+alter table public.crtv_crowpass_public_leaderboard add column if not exists badges jsonb not null default '[]'::jsonb;
+create or replace function private.crtv_sync_crowpass_member(p_user_id uuid)
+returns void language plpgsql security definer set search_path=''
+as $$
+declare v_username text;v_display text;v_public boolean:=false;v_points integer:=0;v_badges jsonb:='[]'::jsonb;
+ v_level text:='Hatchling';v_order integer:=1;v_next integer:=100;v_progress integer:=0;v_old_username text;
+begin
+ if p_user_id is null then return; end if;
+ select username into v_old_username from private.crtv_crowpass_member_index where user_id=p_user_id;
+ select coalesce(nullif(trim(p.display_name),''),nullif(trim(p.username),''),'CROW Member'),
+ nullif(trim(p.username),''),p.is_public into v_display,v_username,v_public
+ from public.membership_profiles p where p.id=p_user_id;
+ if v_username is null then
+  delete from public.crtv_crowpass_public_leaderboard where username=v_old_username;
+  delete from public.crtv_member_activity where member_username=v_old_username;
+  delete from private.crtv_crowpass_member_index where user_id=p_user_id;return;
+ end if;
+ v_public:=coalesce(v_public,false) and exists(select 1 from public.membership_subscriptions s
+ where s.user_id=p_user_id and s.site_key='tv' and s.status in ('active','trialing'));
+ select coalesce(sum(a.points),0)::integer,
+  coalesce(jsonb_agg(jsonb_build_object('code',a.code,'name',a.name,'description',a.description,'icon',a.icon,'points',a.points,'awarded_at',ma.awarded_at) order by ma.awarded_at desc),'[]'::jsonb)
+ into v_points,v_badges from public.crtv_member_achievements ma
+ join public.crtv_crowpass_achievements a on a.id=ma.achievement_id and a.is_active=true where ma.user_id=p_user_id;
+ if v_points>=1000 then v_level:='Legend';v_order:=5;v_next:=1000;v_progress:=100;
+ elsif v_points>=500 then v_level:='Sentinel';v_order:=4;v_next:=1000;v_progress:=least(100,((v_points-500)*100/500));
+ elsif v_points>=250 then v_level:='Pathfinder';v_order:=3;v_next:=500;v_progress:=least(100,((v_points-250)*100/250));
+ elsif v_points>=100 then v_level:='Scout';v_order:=2;v_next:=250;v_progress:=least(100,((v_points-100)*100/150));
+ else v_progress:=least(100,(v_points*100/100));end if;
+ if v_old_username is not null and v_old_username<>v_username then
+  delete from public.crtv_crowpass_public_leaderboard where username=v_old_username;
+  update public.crtv_member_activity set member_username=v_username,display_name=v_display where member_username=v_old_username;
+ end if;
+ insert into private.crtv_crowpass_member_index(user_id,username,display_name,points,level_name,level_order,next_level_points,level_progress)
+ values(p_user_id,v_username,v_display,v_points,v_level,v_order,v_next,v_progress)
+ on conflict(user_id) do update set username=excluded.username,display_name=excluded.display_name,points=excluded.points,
+ level_name=excluded.level_name,level_order=excluded.level_order,next_level_points=excluded.next_level_points,level_progress=excluded.level_progress;
+ if v_public then
+  insert into public.crtv_crowpass_public_leaderboard(username,display_name,points,level_name,level_order,next_level_points,level_progress,badges,updated_at)
+  values(v_username,v_display,v_points,v_level,v_order,v_next,v_progress,v_badges,now())
+  on conflict(username) do update set display_name=excluded.display_name,points=excluded.points,level_name=excluded.level_name,
+  level_order=excluded.level_order,next_level_points=excluded.next_level_points,level_progress=excluded.level_progress,badges=excluded.badges,updated_at=now();
+ else
+  delete from public.crtv_crowpass_public_leaderboard where username=v_username;
+  delete from public.crtv_member_activity where member_username=v_username;
+ end if;
+end;$$;
+revoke all on function private.crtv_sync_crowpass_member(uuid) from public,anon,authenticated;
+revoke all on public.tv_public_member_crowpass from public,anon,authenticated;
