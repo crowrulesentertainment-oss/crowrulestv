@@ -35,7 +35,21 @@
     const playlistChoices=(c.playlists||[]).filter(p=>p.id);
     if(!playlistChoices.length&&c.playlistId)playlistChoices.push({title:c.name+" — Main Playlist",id:c.playlistId});
     const requestedPlaylist=new URLSearchParams(location.search).get("playlist");
-    const chosenPlaylist=(requestedPlaylist?playlistChoices.find(p=>p.id===requestedPlaylist):null)||(playlistChoices.length?playlistChoices[0]:null);
+    let chosenPlaylist=requestedPlaylist?playlistChoices.find(p=>p.id===requestedPlaylist):null;
+    // Randomly rotate the channel's playlist source on each visit. Avoid repeating
+    // the last selected collection when a channel has more than one playlist.
+    if(!chosenPlaylist&&playlistChoices.length){
+      let pool=playlistChoices;
+      if(playlistChoices.length>1){
+        try{
+          const key="crtv-last-playlist:"+c.id,last=sessionStorage.getItem(key);
+          const alternatives=playlistChoices.filter(item=>item.id!==last);
+          if(alternatives.length)pool=alternatives;
+          chosenPlaylist=pool[Math.floor(Math.random()*pool.length)];
+          sessionStorage.setItem(key,chosenPlaylist.id);
+        }catch{chosenPlaylist=playlistChoices[Math.floor(Math.random()*playlistChoices.length)];}
+      }else chosenPlaylist=playlistChoices[0];
+    }
     c.selectedPlaylist=chosenPlaylist;
     const sourceId=chosenPlaylist?.id||"";
     const scheduleStart=c.currentProgram?.starts_at?Math.max(0,Math.floor((Date.now()-new Date(c.currentProgram.starts_at).getTime())/1000)):0;
@@ -43,7 +57,7 @@
     const playlistSrc=scheduledVideo?`https://www.youtube-nocookie.com/embed/${encodeURIComponent(scheduledVideo)}?autoplay=1&start=${scheduleStart}&enablejsapi=1&rel=0&modestbranding=1&playsinline=1&origin=${encodeURIComponent(location.origin)}`:sourceId?`https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(sourceId)}&autoplay=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}&rel=0&modestbranding=1&playsinline=1`:c.videoId?`https://www.youtube-nocookie.com/embed/${encodeURIComponent(c.videoId)}?autoplay=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}&rel=0&modestbranding=1&playsinline=1`:"";
     if(hlsReady)return `<video id="crtv-stream-player" data-channel="${esc(c.id)}" src="${esc(c.streamUrl)}" controls autoplay muted playsinline preload="auto" poster="${esc(c.art||"")}" aria-label="${esc(c.name)} live stream"></video>`;
     const src=liveSrc||playlistSrc;
-    return src?`<iframe id="crtv-channel-iframe" data-live-youtube="${liveSrc?"true":"false"}" data-scheduled-video="${scheduledVideo?"true":"false"}" data-playlist-order="${esc(chosenPlaylist?.playback_order||"oldest_first")}" data-playlist-id="${esc(sourceId)}" src="${src}" title="${esc(c.name)} on CrowRules TV" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="eager" referrerpolicy="strict-origin-when-cross-origin"></iframe>`:`<div class="player-placeholder"><div class="signal">◉</div><span class="eyebrow">CHANNEL ${esc(c.number)} · ${esc(c.genre)}</span><h2>${esc(c.name)}</h2><p>No YouTube Live broadcast or YouTube playlist is configured for this channel. Add the active YouTube Live video ID in Featured Video ID and connect a playlist in Mission Control.</p><a class="btn-secondary" href="admin/index.html">Configure YouTube sources ↗</a></div>`;
+    return src?`<iframe id="crtv-channel-iframe" data-live-youtube="${liveSrc?"true":"false"}" data-scheduled-video="${scheduledVideo?"true":"false"}" data-playlist-order="random" data-playlist-id="${esc(sourceId)}" src="${src}" title="${esc(c.name)} on CrowRules TV" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="eager" referrerpolicy="strict-origin-when-cross-origin"></iframe>`:`<div class="player-placeholder"><div class="signal">◉</div><span class="eyebrow">CHANNEL ${esc(c.number)} · ${esc(c.genre)}</span><h2>${esc(c.name)}</h2><p>No YouTube Live broadcast or YouTube playlist is configured for this channel. Add the active YouTube Live video ID in Featured Video ID and connect a playlist in Mission Control.</p><a class="btn-secondary" href="admin/index.html">Configure YouTube sources ↗</a></div>`;
   };
   const home = () => {
     const hero=channel("tacoma-nights");
@@ -221,38 +235,34 @@
   }
   async function initChannelPlaylistOrder(){
     const frame=$("#crtv-channel-iframe");
-    if(!frame||frame.dataset.liveYoutube==="true"||frame.dataset.scheduledVideo==="true"||!frame.dataset.playlistId||frame.dataset.playlistOrder==="none"||frame.dataset.orderApplied)return;
+    if(!frame||frame.dataset.liveYoutube==="true"||frame.dataset.scheduledVideo==="true"||!frame.dataset.playlistId||frame.dataset.orderApplied)return;
     frame.dataset.orderApplied="pending";
     try{
       await loadPlaylistIframeApi();
-      if(!window.YT?.Player)throw new Error("YouTube playlist controls are unavailable.");
+      if(!window.YT?.Player)throw new Error("YouTube player controls are unavailable.");
       const player=new window.YT.Player(frame,{
         events:{
           onReady:event=>{
             let attempts=0;
-            const applyOrder=()=>{
+            const applyShuffle=()=>{
               const ids=event.target.getPlaylist?.()||[];
-              if(!ids.length&&attempts++<30){setTimeout(applyOrder,400);return;}
-              if(!ids.length){frame.dataset.orderApplied="failed";console.warn("CrowRules TV could not read the YouTube playlist sequence.");return;}
+              if(!ids.length&&attempts++<30){setTimeout(applyShuffle,400);return;}
+              if(!ids.length){frame.dataset.orderApplied="failed";console.warn("CrowRules TV could not read the YouTube playlist.");return;}
               try{
-                event.target.setShuffle(false);
-                if(frame.dataset.playlistOrder==="oldest_first"&&ids.length>1){
-                  event.target.loadPlaylist(ids.slice().reverse(),0);
-                  event.target.setShuffle(false);
-                  frame.dataset.orderApplied="oldest_first";
-                }else{
-                  frame.dataset.orderApplied="youtube_order";
-                }
-              }catch(error){frame.dataset.orderApplied="failed";console.warn("CrowRules TV could not apply playlist order:",error);}
+                // YouTube chooses a randomized sequence for this viewing session.
+                // Re-enable shuffle after loading the playlist to keep playback varied.
+                event.target.setShuffle(true);
+                frame.dataset.orderApplied="random";
+              }catch(error){frame.dataset.orderApplied="failed";console.warn("CrowRules TV could not randomize playlist playback:",error);}
             };
-            applyOrder();
+            applyShuffle();
           },
-          onError:event=>{frame.dataset.orderApplied="failed";console.warn("CrowRules TV playlist ordering error:",event.data);}
+          onError:event=>{frame.dataset.orderApplied="failed";console.warn("CrowRules TV playlist shuffle error:",event.data);}
         }
       });
       frame.dataset.orderPlayer="attached";
       window.addEventListener("pagehide",()=>{try{player.destroy();}catch{}},{once:true});
-    }catch(error){frame.dataset.orderApplied="failed";console.warn("CrowRules TV playlist order could not be initialized:",error);}
+    }catch(error){frame.dataset.orderApplied="failed";console.warn("CrowRules TV playlist shuffle could not be initialized:",error);}
   }
   function initChannelStreamPlayer(){
     const video=$("#crtv-stream-player");if(!video)return;
