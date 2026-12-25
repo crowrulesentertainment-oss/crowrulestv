@@ -135,6 +135,9 @@ with check ((select auth.jwt() -> 'app_metadata' ->> 'role') in ('network_admin'
 -- These columns are optional: no account is inferred or assigned automatically.
 alter table public.crtv_channels add column if not exists youtube_channel_url text;
 alter table public.crtv_channel_playlists add column if not exists youtube_channel_url text;
+alter table public.crtv_channel_playlists add column if not exists playback_order text not null default 'oldest_first';
+alter table public.crtv_channel_playlists drop constraint if exists crtv_channel_playlists_playback_order_check;
+alter table public.crtv_channel_playlists add constraint crtv_channel_playlists_playback_order_check check (playback_order in ('oldest_first','youtube_order'));
 alter table public.crtv_programs add column if not exists youtube_channel_url text;
 
 
