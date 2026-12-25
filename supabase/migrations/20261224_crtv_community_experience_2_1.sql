@@ -266,3 +266,12 @@ with check (
  and exists(select 1 from public.crtv_channels c
   where c.id=crtv_member_channel_visits.channel_id and c.is_active=true)
 );
+
+-- Existing active TV members receive the same First Look milestone as new signups.
+insert into public.crtv_member_achievements(user_id,achievement_id,note)
+select p.id,a.id,'Community Experience 2.1 backfill: recognized an existing free CrowRules TV member.'
+from public.membership_profiles p
+join public.membership_subscriptions s on s.user_id=p.id and s.site_key='tv' and s.status in ('active','trialing')
+join public.crtv_crowpass_achievements a on a.code='first-look' and a.is_active=true
+where not exists(select 1 from public.crtv_member_achievements ma where ma.user_id=p.id and ma.achievement_id=a.id)
+on conflict(user_id,achievement_id) do nothing;
