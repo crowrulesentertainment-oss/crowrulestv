@@ -356,7 +356,7 @@
     const observer=new IntersectionObserver(entries=>{const visible=entries[0]?.isIntersecting;if(!visible&&!floating&&!hidden){floating=true;shell.classList.add("crtv-is-floating");}else if(visible&&floating){floating=false;shell.classList.remove("crtv-is-floating");}}, {threshold:.08});
     observer.observe(placeholder);
     mini.addEventListener("click",()=>{hidden=true;floating=false;shell.classList.remove("crtv-is-floating");placeholder.classList.add("crtv-mini-hidden");});
-    $("#crtv-mini-toggle")?.addEventListener("click",()=>{hidden=false;placeholder.classList.remove("crtv-mini-hidden");shell.scrollIntoView({behavior:"smooth",block:"center"});});
+    $("#crtv-mini-toggle")?.addEventListener("click",()=>window.crtv42TogglePip?.());
     const theater=$("#crtv-theater-toggle");
     theater?.addEventListener("click",async()=>{try{if(!document.fullscreenElement){await frame.requestFullscreen?.();}else{await document.exitFullscreen?.();}}catch(error){document.body.classList.toggle("crtv-theater-mode");}});
     document.addEventListener("fullscreenchange",()=>{if(theater)theater.textContent=document.fullscreenElement?"× EXIT THEATER":"⛶ THEATER MODE";});
