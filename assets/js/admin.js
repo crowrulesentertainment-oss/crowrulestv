@@ -740,7 +740,7 @@ async function fetchPlaylistVideoRuntime(videoId){
   poll=setInterval(()=>{try{const seconds=player?.getDuration?.();if(Number.isFinite(seconds)&&seconds>0)finish(null,Math.round(seconds));else if(++tries>=45)finish(new Error("Runtime unavailable for "+videoId+"."));}catch(e){if(++tries>=45)finish(e);}},300);
  });
 }
-async function appendNewPlaylistVideos({button,start,days,targets}){
+async function appendNewPlaylistVideos({button,start,days,targets,guideOrder}){
  button.disabled=true;button.textContent="Checking for new playlist videos…";
  const report=[],inserts=[];
  try{
@@ -768,7 +768,7 @@ async function appendNewPlaylistVideos({button,start,days,targets}){
     }catch(error){report.push("CH "+ch.channel_number+" · "+(playlist.title||playlist.playlist_id)+": "+error.message);}
    }
    let orderedVideos=[];
-   if(ch.playlist_rotation_mode==="round_robin"&&perPlaylist.length>1){
+   if((guideOrder==="round_robin"||(guideOrder==="channel"&&ch.playlist_rotation_mode==="round_robin"))&&perPlaylist.length>1){
     const longest=Math.max(0,...perPlaylist.map(list=>list.length));
     for(let episode=0;episode<longest;episode++)perPlaylist.forEach(list=>{if(list[episode])orderedVideos.push(list[episode]);});
    }else orderedVideos=perPlaylist.flat();
@@ -809,13 +809,13 @@ async function appendNewPlaylistVideos({button,start,days,targets}){
  finally{button.disabled=false;button.textContent="Apply playlist schedule";}
 }
 async function generatePlaylistGuide(){
- const button=$("#generate-playlist-guide"),startInput=$("#playlist-guide-start"),daysInput=$("#playlist-guide-days"),mode=$("#playlist-guide-mode");
+ const button=$("#generate-playlist-guide"),startInput=$("#playlist-guide-start"),daysInput=$("#playlist-guide-days"),mode=$("#playlist-guide-mode"),orderInput=$("#playlist-guide-order");
  if(!button||button.disabled)return;
- const start=new Date(startInput.value),days=Math.max(1,Math.min(365,Number(daysInput.value)||7)),operation=mode?.value||"update";
+ const start=new Date(startInput.value),days=Math.max(1,Math.min(365,Number(daysInput.value)||7)),operation=mode?.value||"update",guideOrder=orderInput?.value||"channel";
  if(!startInput.value||Number.isNaN(start.getTime())){notice("Choose a valid schedule start time.","error");return;}
  const horizon=new Date(start.getTime()+days*86400000),targets=channels.filter(c=>c.is_active!==false&&(c.playlists?.length||c.playlist_id));
  if(!targets.length){notice("No active channels have YouTube playlists saved. Add playlists in Channel Management first.","error");return;}
- if(operation==="append"){await appendNewPlaylistVideos({button,start,days,targets});return;}
+ if(operation==="append"){await appendNewPlaylistVideos({button,start,days,targets,guideOrder});return;}
  if(operation==="recreate"&&!window.confirm("RECREATE SCHEDULE? This permanently deletes EVERY program entry, including manually added programs, for the selected date range on ALL active playlist-enabled channels. Entries outside this range are not changed. Continue?"))return;
  button.disabled=true;button.textContent="Reading playlists…";
  const report=[],prepared=[];
@@ -845,7 +845,7 @@ async function generatePlaylistGuide(){
    }
    if(!resolved.length){report.push("CH "+ch.channel_number+": no verified runtimes; left unchanged.");continue;}
    let playbackVideos=resolved;
-   if(ch.playlist_rotation_mode==="round_robin"&&playlistRows.length>1){
+   if((guideOrder==="round_robin"||(guideOrder==="channel"&&ch.playlist_rotation_mode==="round_robin"))&&playlistRows.length>1){
     const perPlaylist=playlistRows.map(playlist=>resolved.filter(video=>video.playlistId===playlist.playlist_id));
     const interleaved=[],longest=Math.max(0,...perPlaylist.map(list=>list.length));
     for(let episode=0;episode<longest;episode++)perPlaylist.forEach(list=>{if(list[episode])interleaved.push(list[episode]);});
@@ -879,7 +879,7 @@ async function generatePlaylistGuide(){
      if(gap<shortest){cursor=next.end;continue;}
      index++;continue;
     }
-    allInserts.push({channel_id:ch.id,title:video.title.slice(0,120),description:"Automatically scheduled from "+video.playlistTitle+" · "+(ch.playlist_rotation_mode==="round_robin"?"Round-robin episode rotation.":"Playlist rotation repeats in order."),video_id:video.id,youtube_channel_url:video.youtubeChannelUrl||ch.youtube_channel_url||null,duration_seconds:video.seconds,starts_at:new Date(cursor).toISOString(),ends_at:new Date(end).toISOString(),is_published:true,is_featured:false});
+    allInserts.push({channel_id:ch.id,title:video.title.slice(0,120),description:"Automatically scheduled from "+video.playlistTitle+" · "+((guideOrder==="round_robin"||(guideOrder==="channel"&&ch.playlist_rotation_mode==="round_robin"))?"Round-robin episode rotation.":"Sequential playlist rotation."),video_id:video.id,youtube_channel_url:video.youtubeChannelUrl||ch.youtube_channel_url||null,duration_seconds:video.seconds,starts_at:new Date(cursor).toISOString(),ends_at:new Date(end).toISOString(),is_published:true,is_featured:false});
     cursor=end;index++;count++;
    }
    report.push("CH "+ch.channel_number+" "+ch.name+": "+count+" playlist episodes prepared; "+item.removeIds.length+" old entries will be replaced; "+protectedRows.length+" manual entries preserved.");
