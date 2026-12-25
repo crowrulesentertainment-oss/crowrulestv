@@ -14,6 +14,9 @@ let busy=false,activeTrackerStop=null;
 async function userNow(){if(!client)return null;const r=await client.auth.getUser();if(r.error)throw r.error;return r.data.user||null;}
 async function saveFavorite(type,key,title){
  const user=await userNow();if(!user)throw new Error("Sign in to save items to your list.");
+ const existing=await client.from("membership_favorites").select("id").eq("user_id",user.id).eq("item_type",type).eq("item_key",key).limit(1).maybeSingle();
+ if(existing.error)throw existing.error;
+ if(existing.data)return true;
  const result=await client.from("membership_favorites").insert({user_id:user.id,item_type:type,item_key:key,title:title});
  if(result.error&&result.error.code!=="23505")throw result.error;
  return true;
