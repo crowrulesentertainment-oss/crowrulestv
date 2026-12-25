@@ -9,7 +9,7 @@ const safeUrl=v=>{try{const u=new URL(String(v||""),location.href);return ["http
 const channels=()=>window.CR_TV?.channels||[];
 const channelById=id=>channels().find(c=>String(c.id)===String(id));
 const parseKey=key=>{const a=String(key||"").split("|");return {video:(a[0]||"").replace(/^movie:/,""),channel:a[1]||channels()[0]?.id||"tacoma-nights"};};
-const watchUrl=(type,key,title)=>{const raw=String(key||"");if(type==="movie"&&raw.startsWith("movie:url:"))return safeUrl(decodeURIComponent(raw.slice(10)))||"#";const p=parseKey(type==="movie"?raw.replace(/^movie:/,""):raw),params=new URLSearchParams({id:p.channel,video:p.video,title:title||"Saved video"});if(type==="movie")params.set("media","movie");return "channel.html?"+params.toString();};
+const watchUrl=(type,key,title)=>{const raw=String(key||"");if(type==="movie"&&raw.startsWith("movie:url:"))return safeUrl(decodeURIComponent(raw.slice(10)))||"#";const p=parseKey(type==="movie"?raw.replace(/^movie:/,""):raw);if(!/^[A-Za-z0-9_-]{11}$/.test(p.video))return "#";const params=new URLSearchParams({id:p.channel,video:p.video,title:title||"Saved video"});if(type==="movie")params.set("media","movie");return "channel.html?"+params.toString();};
 let busy=false,activeTrackerStop=null;
 async function userNow(){if(!client)return null;const r=await client.auth.getUser();if(r.error)throw r.error;return r.data.user||null;}
 async function saveFavorite(type,key,title){
