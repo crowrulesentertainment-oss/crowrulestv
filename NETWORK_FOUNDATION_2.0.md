@@ -145,3 +145,41 @@ The database objects and triggers were applied and verified. JavaScript syntax c
 
 - The earlier public badge-summary view is retired from client access and switched to SECURITY INVOKER; public profile badges now come from the limited opt-in leaderboard table.
 - Channel exploration inserts require the caller's own authenticated user ID, an active CrowRules TV membership, and an active channel record.
+
+
+## Community Experience 2.2 — CrowPass Challenges & Community Awards
+
+Implemented as an additive extension to Community Experience 2.1.
+
+### Member experience
+- Active CrowPass challenges appear in the signed-in member's CrowPass dashboard with progress, target count, completion state and end date.
+- Challenge progress is generated server-side from eligible member channel visits and community poll votes. Only active/trialing CrowRules TV members accrue challenge progress.
+- Challenge rewards can reference an existing CrowPass achievement; reaching the goal automatically grants that badge once.
+- The homepage displays an open Community Awards voting season, nominee choices by category and the member's recorded vote state.
+- Members can cast one vote per category per award season. A vote cannot be changed or withdrawn through the public client.
+- After voting closes, the homepage can display aggregate winners and vote totals. Public results expose category totals only; raw award-vote rows and voter IDs are not publicly selectable.
+
+### Mission Control
+- Create/publish one-time, weekly or seasonal challenges; set event type, goal count, date window, season key and optional badge reward.
+- Create limited seasonal CrowPass badges with points, icon, season key and availability window.
+- Create award seasons, categories and nominees.
+- Move award seasons from draft to published, voting open, voting closed and archived. Public voting is only accepted while status is voting_open and the configured voting window is active.
+
+### Database and privacy
+- New tables: crtv_crowpass_challenges, crtv_member_challenge_progress, crtv_award_seasons, crtv_award_categories, crtv_award_nominees, crtv_award_votes.
+- Added seasonal metadata to crtv_crowpass_achievements.
+- Challenge progress is readable only by its owning authenticated member; clients cannot write progress.
+- Challenge progress and award votes are generated/validated by database triggers and RLS policies. Award voting requires an active CrowRules TV membership and enforces one vote per category.
+- Admin writes require trusted app_metadata.role of network_admin or network_owner.
+- Public award results use a narrow aggregate view that exposes only season/category/nominee identifiers and vote totals after voting closes.
+
+### Initial challenge set
+- Weekly Channel Explorer: explore three different channels before the end of the current week.
+- Weekly Community Voice: cast one community poll vote before the end of the current week.
+- Winter Network Explorer: explore five channels during the Winter 2027 window to earn the 75-point Winter Network Explorer badge.
+
+### Verification notes
+- Database objects, RLS, grants and launch challenge seed rows were checked after deployment.
+- The raw award-vote table is not selectable by anon; member challenge progress is not selectable by anon and is owner-scoped for authenticated members.
+- JavaScript syntax checks passed for both Community Experience scripts after the Mission Control repair.
+- A full browser walkthrough with multiple member accounts has not been performed. GitHub commits and database changes are complete; GitHub Pages publication and live sign-in/voting flows still need browser verification.
