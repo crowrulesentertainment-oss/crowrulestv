@@ -79,7 +79,7 @@ async function recordChannelVisit(){
  if(document.body.dataset.page!=="channel")return;
  var db=safeClient(),channelId=new URLSearchParams(location.search).get("id");if(!db||!channelId)return;
  try{var auth=await db.auth.getUser(),user=auth.data&&auth.data.user;if(!user)return;
-  var result=await db.from("crtv_member_channel_visits").insert({user_id:user.id,channel_id:channelId});
+  var result=await db.from("crtv_member_channel_visits").upsert({user_id:user.id,channel_id:channelId,visited_at:new Date().toISOString()},{onConflict:"user_id,channel_id"});
   if(result.error&&result.error.code!=="23505")console.warn("[CrowRules TV] Channel exploration could not be recorded:",result.error.message);
  }catch(e){console.warn("[CrowRules TV] Channel exploration tracking unavailable:",e);}
 }
