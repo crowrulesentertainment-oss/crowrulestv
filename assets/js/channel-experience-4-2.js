@@ -35,7 +35,7 @@ function togglePip(){
  if(video?.requestPictureInPicture){const action=document.pictureInPictureElement===video?document.exitPictureInPicture():video.requestPictureInPicture();Promise.resolve(action).then(()=>pipButtonState(document.pictureInPictureElement===video?"▣ EXIT PICTURE-IN-PICTURE":"▣ PICTURE-IN-PICTURE")).catch(e=>{console.warn("[CrowRules TV] Native PiP unavailable:",e);pipButtonState("PiP UNAVAILABLE");});return;}
  const frame=$("#crtv-channel-iframe");if(!frame)return;
  if(crtvPipWindow&&!crtvPipWindow.closed){crtvPipWindow.close();return;}
- const currentVideo=ytPlayer?.getVideoData?.().video_id||frame.dataset.video||videoId;
+ const embedPath=(new URL(frame.src,location.href).pathname.split("/embed/")[1]||"").split("/")[0];const embeddedId=embedPath==="videoseries"?"":embedPath;const currentVideo=ytPlayer?.getVideoData?.().video_id||frame.dataset.video||videoId||embeddedId;
  if(!currentVideo){const note=$("#crtv42-progress-note");if(note)note.textContent="The mini-player could not identify the current YouTube video. Start playback and try again.";return;}
  crtvPipResumeAt=Math.max(0,Math.floor(ytPlayer?.getCurrentTime?.()||0));
  crtvPipWasPlaying=ytPlayer?.getPlayerState?.()===1;
