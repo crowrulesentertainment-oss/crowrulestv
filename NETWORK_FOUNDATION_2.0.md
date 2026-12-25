@@ -400,3 +400,44 @@ Implemented 2026-12-25 for CrowRules TV.
 - Both new JavaScript files pass syntax checks.
 - No live signed-in browser end-to-end test or GitHub Pages deployment verification has been performed.
 - Performance history begins accumulating when a network administrator captures snapshots; it is not backfilled with invented historical values.
+
+## Community Experience 3.0 — CrowRules TV Creator Network Operations
+
+Implemented 2026-12-25.
+
+### Production and broadcasting integration
+- Approved YouTube episodes can be handed off by network administrators through the authenticated, SECURITY INVOKER RPC crtv_admin_schedule_approved_episode.
+- The handoff validates approval, requires all required quality-control items to pass, validates an active channel, validates a YouTube video ID and actual runtime, checks schedule conflicts, and creates a published crtv_programs record.
+- Published crtv_programs entries are the existing public TV Guide and channel schedule source; no duplicate playout queue item is created.
+- Network release pipeline records link each approved submission to its scheduled channel/program and support scheduled/aired/cancelled tracking.
+
+### Creator Network Operations
+- Production team assignments with defined roles and explicit task/document/guest/submission capabilities.
+- Standard episode QC checklist seeded automatically for each submission: rights, audio, video, branding, safety, captions, thumbnail and runtime.
+- Required checks must all pass before broadcast handoff.
+- Private creator contribution ledger records contribution type, units and allocation percentage. This is reporting/accounting groundwork only; it does not process payments or represent guaranteed revenue.
+- Recipient-only in-app notifications for episode review status and production reminders.
+- Supabase Cron job crtv-production-reminders-15m runs every 15 minutes and queues in-app reminders for production tasks and guest recording sessions due within 24 hours. No external email delivery is configured.
+
+### Database
+- crtv_production_team_assignments
+- crtv_episode_qc_checks
+- crtv_creator_contribution_ledger
+- crtv_network_notifications
+- crtv_network_release_pipeline
+- Added qc_status and release_status to crtv_episode_submissions.
+- All five new tables have RLS enabled and policies verified.
+- Handoff RPC is SECURITY INVOKER; anon execution is revoked, authenticated execution is granted, and role checks require network_admin or network_owner.
+- Cron job presence and active schedule verified.
+
+### Frontend
+- assets/js/creator-operations.js — member notifications, team roles, QC checklist, contribution reporting and assigned tasks.
+- assets/js/creator-operations-admin.js — episode handoff, QC management, team assignments, contribution ledger and network release pipeline.
+- assets/css/creator-operations.css
+- membership.html and admin/index.html load the new modules.
+
+### Verification and limits
+- Both new JavaScript files pass syntax checks.
+- RLS verified on all five new tables; no security-advisor findings reference the new 3.0 tables or handoff RPC.
+- No live signed-in browser end-to-end test or GitHub Pages deployment verification has been performed.
+- Revenue reporting contains contribution units and allocation percentages only; no payouts or monetary amounts are processed.
