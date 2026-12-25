@@ -42,7 +42,7 @@
     const playlistSrc=scheduledVideo?`https://www.youtube-nocookie.com/embed/${encodeURIComponent(scheduledVideo)}?autoplay=1&start=${scheduleStart}&enablejsapi=1&rel=0&modestbranding=1&playsinline=1&origin=${encodeURIComponent(location.origin)}`:sourceId?`https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(sourceId)}&autoplay=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}&rel=0&modestbranding=1&playsinline=1`:c.videoId?`https://www.youtube-nocookie.com/embed/${encodeURIComponent(c.videoId)}?autoplay=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}&rel=0&modestbranding=1&playsinline=1`:"";
     if(hlsReady)return `<video id="crtv-stream-player" data-channel="${esc(c.id)}" src="${esc(c.streamUrl)}" controls autoplay muted playsinline preload="auto" poster="${esc(c.art||"")}" aria-label="${esc(c.name)} live stream"></video>`;
     const src=liveSrc||playlistSrc;
-    return src?`<iframe id="crtv-channel-iframe" data-live-youtube="${liveSrc?"true":"false"}" data-scheduled-video="${scheduledVideo?"true":"false"}" src="${src}" title="${esc(c.name)} on CrowRules TV" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="eager" referrerpolicy="strict-origin-when-cross-origin"></iframe>`:`<div class="player-placeholder"><div class="signal">◉</div><span class="eyebrow">CHANNEL ${esc(c.number)} · ${esc(c.genre)}</span><h2>${esc(c.name)}</h2><p>No YouTube Live broadcast or YouTube playlist is configured for this channel. Add the active YouTube Live video ID in Featured Video ID and connect a playlist in Mission Control.</p><a class="btn-secondary" href="admin/index.html">Configure YouTube sources ↗</a></div>`;
+    return src?`<iframe id="crtv-channel-iframe" data-live-youtube="${liveSrc?"true":"false"}" data-scheduled-video="${scheduledVideo?"true":"false"}" data-playlist-order="${esc(chosenPlaylist?.playback_order||"oldest_first")}" data-playlist-id="${esc(sourceId)}" src="${src}" title="${esc(c.name)} on CrowRules TV" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="eager" referrerpolicy="strict-origin-when-cross-origin"></iframe>`:`<div class="player-placeholder"><div class="signal">◉</div><span class="eyebrow">CHANNEL ${esc(c.number)} · ${esc(c.genre)}</span><h2>${esc(c.name)}</h2><p>No YouTube Live broadcast or YouTube playlist is configured for this channel. Add the active YouTube Live video ID in Featured Video ID and connect a playlist in Mission Control.</p><a class="btn-secondary" href="admin/index.html">Configure YouTube sources ↗</a></div>`;
   };
   const home = () => {
     const hero=channel("tacoma-nights");
@@ -197,6 +197,55 @@
     heroEl.addEventListener("mouseleave",()=>{if(!homeHeroTimer)restart();});
     paint(homeHeroIndex);restart();
   };
+  let playlistIframeApiPromise=null;
+  function loadPlaylistIframeApi(){
+    if(window.YT?.Player)return Promise.resolve(window.YT);
+    if(playlistIframeApiPromise)return playlistIframeApiPromise;
+    playlistIframeApiPromise=new Promise(resolve=>{
+      const previous=window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady=()=>{try{previous?.();}catch(error){console.warn("Previous YouTube API callback failed:",error);}resolve(window.YT);};
+      if(!document.querySelector('script[data-crtv-youtube-api]')){
+        const script=document.createElement("script");script.src="https://www.youtube.com/iframe_api";script.async=true;script.dataset.crtvYoutubeApi="1";script.onerror=()=>{playlistIframeApiPromise=null;};document.head.append(script);
+      }
+    });
+    return playlistIframeApiPromise;
+  }
+  async function initChannelPlaylistOrder(){
+    const frame=$("#crtv-channel-iframe");
+    if(!frame||frame.dataset.liveYoutube==="true"||frame.dataset.scheduledVideo==="true"||!frame.dataset.playlistId||frame.dataset.playlistOrder==="none"||frame.dataset.orderApplied)return;
+    frame.dataset.orderApplied="pending";
+    try{
+      await loadPlaylistIframeApi();
+      if(!window.YT?.Player)throw new Error("YouTube playlist controls are unavailable.");
+      const player=new window.YT.Player(frame,{
+        events:{
+          onReady:event=>{
+            let attempts=0;
+            const applyOrder=()=>{
+              if(!frame.isConnected)return;
+              const ids=event.target.getPlaylist?.()||[];
+              if(!ids.length&&attempts++<30){setTimeout(applyOrder,400);return;}
+              if(!ids.length){frame.dataset.orderApplied="failed";console.warn("CrowRules TV could not read the YouTube playlist sequence.");return;}
+              try{
+                event.target.setShuffle(false);
+                if(frame.dataset.playlistOrder==="oldest_first"&&ids.length>1){
+                  event.target.loadPlaylist(ids.slice().reverse(),0);
+                  event.target.setShuffle(false);
+                  frame.dataset.orderApplied="oldest_first";
+                }else{
+                  frame.dataset.orderApplied="youtube_order";
+                }
+              }catch(error){frame.dataset.orderApplied="failed";console.warn("CrowRules TV could not apply playlist order:",error);}
+            };
+            applyOrder();
+          },
+          onError:event=>{frame.dataset.orderApplied="failed";console.warn("CrowRules TV playlist ordering error:",event.data);}
+        }
+      });
+      frame.dataset.orderPlayer="attached";
+      window.addEventListener("pagehide",()=>{try{player.destroy();}catch{}},{once:true});
+    }catch(error){frame.dataset.orderApplied="failed";console.warn("CrowRules TV playlist order could not be initialized:",error);}
+  }
   function initChannelStreamPlayer(){
     const video=$("#crtv-stream-player");if(!video)return;
     const channelId=video.dataset.channel;
@@ -217,7 +266,7 @@
     $("#menu-toggle")?.addEventListener("click",()=>$("#main-nav")?.classList.toggle("open"));
     enhance();
     if(page==="home")document.querySelectorAll(".top-channels-section").forEach(section=>{const rail=section.querySelector(".top-channels-rail");section.querySelectorAll("[data-rail-direction]").forEach(button=>button.addEventListener("click",()=>{if(rail)rail.scrollBy({left:Number(button.dataset.railDirection)*Math.max(260,rail.clientWidth*.82),behavior:"smooth"});}));});
-    if(page==="channel") initChannelStreamPlayer();
+    if(page==="channel"){initChannelStreamPlayer();initChannelPlaylistOrder();}
     if(page==="home") startHomeHeroRotation();
     if(page==="guide"){
       if(!guideClockTimer)guideClockTimer=setInterval(()=>{if(page==="guide"&&!document.hidden)render();},30000);
@@ -538,10 +587,10 @@
       const {data:heroRows,error:heroError}=await client.from("crtv_hero_banners").select("id,channel_id,banner_type,eyebrow,title,description,image_url,cta_label,cta_url,secondary_cta_label,secondary_cta_url,display_order,starts_at,ends_at,updated_at").eq("is_active",true).or("starts_at.is.null,starts_at.lte."+new Date().toISOString()).or("ends_at.is.null,ends_at.gt."+new Date().toISOString()).order("display_order").order("created_at");
       data.heroBanners=heroError?[]:(heroRows||[]).filter(b=>!b.channel_id||(rows||[]).some(channel=>channel.id===b.channel_id));if(heroError)console.warn("Homepage hero banners could not be loaded:",heroError.message);
       if(!rows?.length){console.warn("CrowRules TV Mission Control returned no active channels; keeping the built-in channel catalog available.");data.missionControlConnected=false;return;}
-      const {data:playlistRows,error:playlistError}=await client.from("crtv_channel_playlists").select("channel_id,title,playlist_id,youtube_channel_url,sort_order").order("sort_order").order("created_at");
+      const {data:playlistRows,error:playlistError}=await client.from("crtv_channel_playlists").select("channel_id,title,playlist_id,youtube_channel_url,sort_order,playback_order").order("sort_order").order("created_at");
       if(playlistError)console.warn("Channel playlists could not be loaded:",playlistError.message);
       const playlistMap=new Map();
-      (playlistRows||[]).forEach(row=>{if(!playlistMap.has(row.channel_id))playlistMap.set(row.channel_id,[]);playlistMap.get(row.channel_id).push({title:row.title,id:row.playlist_id,youtube_channel_url:row.youtube_channel_url||""});});
+      (playlistRows||[]).forEach(row=>{if(!playlistMap.has(row.channel_id))playlistMap.set(row.channel_id,[]);playlistMap.get(row.channel_id).push({title:row.title,id:row.playlist_id,youtube_channel_url:row.youtube_channel_url||"",playback_order:row.playback_order||"oldest_first"});});
       const {data:broadcastRows,error:broadcastError}=await client.from("crtv_broadcast_state").select("channel_id,status,stream_detail,heartbeat_at,stream_ok,stream_checked_at,last_error,updated_at");
       if(broadcastError)console.warn("Broadcast telemetry could not be loaded:",broadcastError.message);
       const broadcastMap=new Map((broadcastRows||[]).map(row=>[row.channel_id,row]));
