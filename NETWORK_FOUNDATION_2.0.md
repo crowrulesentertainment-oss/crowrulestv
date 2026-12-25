@@ -142,3 +142,6 @@ Community Experience 2.1 extends the free CrowPass system with automatic level c
 - `supabase/migrations/20261224_crtv_community_experience_2_1.sql`
 
 The database objects and triggers were applied and verified. JavaScript syntax checks were performed. A signed-in browser test with multiple public/private test accounts is still required to validate the full user experience and privacy toggles end-to-end.
+
+- The earlier public badge-summary view is retired from client access and switched to SECURITY INVOKER; public profile badges now come from the limited opt-in leaderboard table.
+- Channel exploration inserts require the caller's own authenticated user ID, an active CrowRules TV membership, and an active channel record.
