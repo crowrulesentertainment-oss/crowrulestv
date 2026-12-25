@@ -120,7 +120,7 @@ async function trackDirectEpisode(){
 function boot(){
  attachSaveButtons();
  if(page==="home"){load();const mo=new MutationObserver(()=>{if(root.querySelector(".neo-hero, .pluto-hero")&&!root.querySelector("#crtv-personal-viewer"))load();});mo.observe(root,{childList:true,subtree:true});window.addEventListener("focus",load);if(client?.auth?.onAuthStateChange)client.auth.onAuthStateChange(()=>load());}
- if(page==="channel"){trackDirectEpisode();const mo=new MutationObserver(()=>trackDirectEpisode());if(root)mo.observe(root,{childList:true,subtree:true});if(client?.auth?.onAuthStateChange)client.auth.onAuthStateChange(()=>trackDirectEpisode());}
+ if(page==="channel"){trackDirectEpisode();const mo=new MutationObserver(()=>trackDirectEpisode());if(root)mo.observe(root,{childList:true,subtree:true});if(client?.auth?.onAuthStateChange)client.auth.onAuthStateChange(()=>{if(activeTrackerStop){activeTrackerStop();activeTrackerStop=null;}const frame=document.querySelector("#crtv-channel-iframe[data-direct-video='true']");if(frame)delete frame.dataset.progressTracking;trackDirectEpisode();});}
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot,{once:true});else boot();
 })();
