@@ -98,3 +98,47 @@ Implemented as an additive layer on the existing CROW free membership and Networ
 - `supabase/migrations/20261224_crtv_community_experience_2_0.sql`
 
 The migration was applied to the CrowRules TV Supabase project. Database checks confirmed the aggregate table, one-vote index, totals trigger and six active starter achievements. The public/member/admin browser flows have been committed but still require a signed-in browser walkthrough with a test member and network administrator.
+
+
+## Community Experience 2.1 — Activity, Levels & Leaderboard
+
+Community Experience 2.1 extends the free CrowPass system with automatic level calculations, measurable participation progress, a public activity feed and an opt-in leaderboard.
+
+### CrowPass levels
+- Hatchling: 0–99 points
+- Scout: 100–249 points
+- Pathfinder: 250–499 points
+- Sentinel: 500–999 points
+- Legend: 1,000+ points
+- Level progress is calculated from active earned achievements and refreshed automatically when awards change.
+
+### Achievement progress
+- Channel Explorer tracks distinct channels visited while signed in; three unique channel visits automatically award the achievement.
+- Community Voice tracks poll votes and is awarded on the first vote.
+- First Look is awarded when the free membership profile is created.
+- Other recognition awards remain network-admin granted.
+- Membership dashboard shows points, current level, progress to the next level, badge completion and recent personal activity.
+
+### Public community
+- Homepage displays the top ten opt-in CrowPass members and the latest community activity.
+- Public member profiles display CrowPass points, level and earned badges.
+- The public leaderboard and activity feed contain only display name, username, level/points or a generic activity label; they do not expose Auth UUIDs, vote choices, private notes or private profile details.
+- Public rows are maintained only for members whose profile is public and who have an active CrowRules TV membership.
+- Setting a profile private or ending the TV membership removes its public leaderboard row and activity history.
+- The member activity feed records achievement awards, poll participation and channel exploration.
+
+### Security and data
+- Added `crtv_crowpass_public_leaderboard`, `crtv_member_activity` and `crtv_member_channel_visits`.
+- Public leaderboard/activity tables are read-only to public roles and contain only intentionally public fields.
+- Channel visit records are readable only by the signed-in member who created them; client inserts must match `auth.uid()`.
+- Internal member mapping and trigger functions live in the non-exposed `private` schema; direct execution is revoked from public/client roles.
+- Existing profile privacy preference and active TV membership are checked before public rows are created or retained.
+- No service-role key is used in browser code.
+
+### Files
+- `assets/js/community-experience.js` — homepage feed, member progress, levels and channel exploration.
+- `assets/js/public-profiles.js` — public CrowPass level and badge display.
+- `channel.html` — loads channel exploration tracking.
+- `supabase/migrations/20261224_crtv_community_experience_2_1.sql`
+
+The database objects and triggers were applied and verified. JavaScript syntax checks were performed. A signed-in browser test with multiple public/private test accounts is still required to validate the full user experience and privacy toggles end-to-end.
