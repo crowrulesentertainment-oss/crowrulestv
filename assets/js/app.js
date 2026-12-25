@@ -376,7 +376,7 @@
           const channelId=videoFrame.dataset.channel,currentId=videoFrame.dataset.video;
           const queue=(data.schedule||[]).filter(item=>item.channel_id===channelId&&item.video_id&&item.video_id!==currentId&&new Date(item.ends_at).getTime()>Date.now()).sort((a,b)=>new Date(a.starts_at)-new Date(b.starts_at));
           const next=queue[0];if(next)location.href="channel.html?id="+encodeURIComponent(channelId)+"&video="+encodeURIComponent(next.video_id)+"&title="+encodeURIComponent(next.title||"Episode");
-        }}}});
+        }}});
         window.addEventListener("pagehide",()=>{try{player?.destroy();}catch{}},{once:true});
       }).catch(error=>console.warn("Autoplay controls could not initialize:",error));
     }
