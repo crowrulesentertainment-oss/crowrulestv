@@ -564,9 +564,15 @@
       const channelById=new Map(data.channels.map(item=>[item.id,item]));
       data.heroBanners=(data.heroBanners||[]).map(banner=>{const linked=banner.channel_id?channelById.get(banner.channel_id):null;return linked?{...banner,title:banner.title||linked.name,description:banner.description||linked.description,image_url:banner.image_url||linked.art,eyebrow:banner.eyebrow||("CHANNEL "+linked.number+" · "+(linked.genre||"CROWRULES TV"))}:banner;});
       const nowIso=new Date().toISOString();
+      // Mission Control can hold an entire season (tens of thousands of rows).
+      // Never request the oldest 1,000 records: that silently hides the current
+      // broadcast. Load a bounded live guide window, including programs already
+      // in progress, plus the next 30 days for daily/weekly navigation.
+      const scheduleWindowStart=new Date(Date.now()-3*60*60*1000).toISOString();
+      const scheduleWindowEnd=new Date(Date.now()+30*24*60*60*1000).toISOString();
       const [programResult,playoutResult]=await Promise.all([
-        client.from("crtv_programs").select("id,title,description,starts_at,ends_at,channel_id,is_featured,is_published,video_id,duration_seconds").eq("is_published",true).order("starts_at").limit(1000),
-        client.from("crtv_playout_schedule").select("id,title,source_type,source_id,starts_at,ends_at,priority,enabled,channel_id").eq("enabled",true).gte("ends_at",nowIso).order("starts_at").limit(1000)
+        client.from("crtv_programs").select("id,title,description,starts_at,ends_at,channel_id,is_featured,is_published,video_id,duration_seconds").eq("is_published",true).gte("ends_at",scheduleWindowStart).lte("starts_at",scheduleWindowEnd).order("starts_at").limit(5000),
+        client.from("crtv_playout_schedule").select("id,title,source_type,source_id,starts_at,ends_at,priority,enabled,channel_id").eq("enabled",true).gte("ends_at",nowIso).lte("starts_at",scheduleWindowEnd).order("starts_at").limit(5000)
       ]);
       if(programResult.error)console.warn("Published programming could not be loaded:",programResult.error.message);
       if(playoutResult.error)console.warn("Mission Control playout queue could not be loaded:",playoutResult.error.message);
