@@ -26,16 +26,21 @@ function playNext(){const p=queue[0];if(p)location.href="channel.html?id="+encod
 function showCountdown(){const p=queue[0],panel=$("#crtv42-next");if(!p||!panel)return;panel.hidden=false;$("#crtv42-next-title").textContent=p.title||"Next episode";let left=10;const enabled=$("#crtv42-autoplay")?.checked;const paint=()=>$("#crtv42-next-time").textContent=enabled?"Starting in "+left+" seconds":"Autoplay is off · choose when ready";paint();clearInterval(countdownTimer);if(enabled)countdownTimer=setInterval(()=>{left--;paint();if(left<=0){clearInterval(countdownTimer);playNext();}},1000);}
 function loadYT(){return new Promise((resolve,reject)=>{if(window.YT?.Player)return resolve();const old=window.onYouTubeIframeAPIReady,t=setTimeout(()=>reject(Error("YouTube API timeout")),15000);window.onYouTubeIframeAPIReady=()=>{old?.();clearTimeout(t);resolve();};if(!document.querySelector('script[data-crtv-youtube-api]')){const s=document.createElement("script");s.src="https://www.youtube.com/iframe_api";s.async=true;s.dataset.crtvYoutubeApi="1";s.onerror=()=>{clearTimeout(t);reject(Error("YouTube API failed"));};document.head.append(s);}});}
 async function attachProgress(){const frame=$("#crtv-channel-iframe");if(!frame||frame.dataset.scheduledVideo==="true")return;try{await loadYT();if(!document.body.contains(frame))return;ytPlayer=new YT.Player(frame,{events:{onReady:e=>{const id=e.target.getVideoData()?.video_id||videoId;if(!id)return;if(!queue.length){const ids=e.target.getPlaylist?.()||[],idx=e.target.getPlaylistIndex?.()??0;queue=ids.slice(idx+1).map((video_id,i)=>({video_id,title:"Episode "+(idx+i+2)}));paintQueue();}active={video_id:id,channel_id:channelId,title:titleFor(id)};const saved=read().find(x=>x.video_id===id);if(saved?.position_seconds>15&&saved.position_seconds<(saved.duration_seconds||Infinity)-10){const b=document.createElement("button");b.className="crtv42-resume";b.textContent="RESUME FROM "+Math.floor(saved.position_seconds/60)+"m "+Math.floor(saved.position_seconds%60)+"s";$("#crtv42-progress-panel").append(b);b.addEventListener("click",()=>{e.target.seekTo(saved.position_seconds,true);e.target.playVideo();b.remove();});}const note=$("#crtv42-progress-note");if(note)note.textContent=userId?"Your progress syncs across devices.":"This device saves your progress. Sign in to sync across devices.";clearInterval(progressTimer);progressTimer=setInterval(()=>{const pos=e.target.getCurrentTime?.()||0,dur=e.target.getDuration?.()||0,id=e.target.getVideoData?.().video_id||videoId;if(pos>3&&dur>0){active={video_id:id,channel_id:channelId,title:titleFor(id)};save(pos,dur,false);}},10000);},onStateChange:e=>{const id=e.target.getVideoData?.().video_id||videoId;if(e.data===YT.PlayerState.PLAYING&&active?.video_id!==id)active={video_id:id,channel_id:channelId,title:titleFor(id)};if(e.data===YT.PlayerState.ENDED){const d=e.target.getDuration?.()||0;save(d,d,true);showCountdown();}}}});}catch(e){console.warn("[CrowRules TV] Progress tracking unavailable:",e.message);}}
-let crtvPipWindow=null,crtvPipResumeAt=0,crtvPipWasPlaying=false;
-function ensurePipButton(){if(page!=="channel"||$("#crtv42-pip"))return;const b=document.createElement("button");b.type="button";b.id="crtv42-pip";b.className="crtv42-pip-floating";b.textContent="▣ PICTURE-IN-PICTURE";b.setAttribute("aria-label","Open Picture-in-Picture mini-player");b.addEventListener("click",togglePip);document.body.append(b);}
+let crtvPipOverlay=null,crtvPipResumeAt=0,crtvPipWasPlaying=false;
+function ensurePipButton(){if(page!=="channel"||$("#crtv42-pip"))return;const b=document.createElement("button");b.type="button";b.id="crtv42-pip";b.className="crtv42-pip-floating";b.textContent="▣ MINI-PLAYER";b.setAttribute("aria-label","Open in-page mini-player");b.addEventListener("click",togglePip);document.body.append(b);}
 function pipButtonState(label){const b=$("#crtv42-pip");if(b)b.textContent=label;}
-function finishPopupPip(){crtvPipWindow=null;if(ytPlayer){try{if(crtvPipWasPlaying){ytPlayer.seekTo(crtvPipResumeAt,true);ytPlayer.playVideo();}}catch(e){console.warn("[CrowRules TV] Could not resume the channel player:",e);}}crtvPipWasPlaying=false;pipButtonState("▣ PICTURE-IN-PICTURE");const note=$("#crtv42-progress-note");if(note)note.textContent="Mini-player closed. Playback has returned to the channel page.";}
+function closeInPagePip(){
+ if(!crtvPipOverlay)return;
+ crtvPipOverlay.remove();crtvPipOverlay=null;
+ if(ytPlayer){try{if(crtvPipWasPlaying){ytPlayer.seekTo(crtvPipResumeAt,true);ytPlayer.playVideo();}}catch(e){console.warn("[CrowRules TV] Could not resume the channel player:",e);}}
+ crtvPipWasPlaying=false;pipButtonState("▣ MINI-PLAYER");
+ const note=$("#crtv42-progress-note");if(note)note.textContent="Mini-player closed. Playback has returned to the channel page.";
+}
 async function togglePip(){
  const video=$("#crtv-stream-player");
- if(video?.requestPictureInPicture){const action=document.pictureInPictureElement===video?document.exitPictureInPicture():video.requestPictureInPicture();Promise.resolve(action).then(()=>pipButtonState(document.pictureInPictureElement===video?"▣ EXIT PICTURE-IN-PICTURE":"▣ PICTURE-IN-PICTURE")).catch(e=>{console.warn("[CrowRules TV] Native PiP unavailable:",e);pipButtonState("PiP UNAVAILABLE");});return;}
+ if(video?.requestPictureInPicture){const action=document.pictureInPictureElement===video?document.exitPictureInPicture():video.requestPictureInPicture();Promise.resolve(action).then(()=>pipButtonState(document.pictureInPictureElement===video?"▣ EXIT PICTURE-IN-PICTURE":"▣ MINI-PLAYER")).catch(e=>{console.warn("[CrowRules TV] Native PiP unavailable:",e);pipButtonState("PiP UNAVAILABLE");});return;}
  const frame=$("#crtv-channel-iframe");if(!frame)return;
- if(crtvPipWindow){crtvPipWindow.close();return;}
- if(!window.documentPictureInPicture?.requestWindow){const note=$("#crtv42-progress-note");if(note)note.textContent="Your browser does not support the floating mini-player. Please use the latest Microsoft Edge.";pipButtonState("PiP UNSUPPORTED");return;}
+ if(crtvPipOverlay){closeInPagePip();return;}
  const embedPath=(new URL(frame.src,location.href).pathname.split("/embed/")[1]||"").split("/")[0];
  const embeddedId=embedPath==="videoseries"?"":embedPath;
  const currentVideo=ytPlayer?.getVideoData?.().video_id||frame.dataset.video||videoId||embeddedId;
@@ -43,25 +48,19 @@ async function togglePip(){
  crtvPipResumeAt=Math.max(0,Math.floor(ytPlayer?.getCurrentTime?.()||0));
  crtvPipWasPlaying=ytPlayer?.getPlayerState?.()===1;
  const title=titleFor(currentVideo);
- try{
-  const w=await documentPictureInPicture.requestWindow({width:480,height:300});
-  crtvPipWindow=w;
-  const style=w.document.createElement("style");
-  style.textContent="*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080a0d;color:#fff;font-family:Arial,sans-serif}body{display:flex;flex-direction:column}.bar{height:34px;flex:0 0 34px;display:flex;align-items:center;gap:10px;padding:0 11px;background:#11151b;border-bottom:1px solid #8c1c2c;font-size:10px;letter-spacing:.12em;font-weight:800}.brand{color:#e5b85c;white-space:nowrap}.title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.8;letter-spacing:.03em;font-weight:500}.player{position:relative;flex:1;min-height:0;background:#000}iframe{display:block;width:100%;height:100%;border:0}";
-  w.document.head.append(style);w.document.title=title+" · CrowRules TV";
-  const bar=w.document.createElement("div");bar.className="bar";
-  const brand=w.document.createElement("span");brand.className="brand";brand.textContent="CROWRULES TV";
-  const label=w.document.createElement("span");label.className="title";label.textContent=title;bar.append(brand,label);
-  const shell=w.document.createElement("div");shell.className="player";
-  const mini=w.document.createElement("iframe");mini.title="CrowRules TV mini-player";mini.allow="autoplay; encrypted-media; picture-in-picture; fullscreen";mini.allowFullscreen=true;mini.referrerPolicy="origin";
-  const src=new URL("https://www.youtube.com/embed/"+encodeURIComponent(currentVideo));
-  src.searchParams.set("autoplay","1");src.searchParams.set("start",String(crtvPipResumeAt));src.searchParams.set("enablejsapi","1");src.searchParams.set("playsinline","1");src.searchParams.set("rel","0");src.searchParams.set("origin",location.origin);
-  mini.src=src.href;shell.append(mini);w.document.body.append(bar,shell);
-  try{ytPlayer?.pauseVideo?.();}catch{}
-  pipButtonState("▣ CLOSE MINI-PLAYER");
-  const note=$("#crtv42-progress-note");if(note)note.textContent="Floating mini-player is active in this browser. Close it to resume playback on the channel page.";
-  w.addEventListener("pagehide",finishPopupPip,{once:true});
- }catch(e){crtvPipWindow=null;console.warn("[CrowRules TV] Picture-in-Picture could not open:",e);const note=$("#crtv42-progress-note");if(note)note.textContent="The floating mini-player could not open. Try allowing Picture-in-Picture for this site.";pipButtonState("PiP UNAVAILABLE");}
+ const overlay=document.createElement("section");overlay.id="crtv42-pip-overlay";overlay.className="crtv42-pip-overlay";overlay.setAttribute("aria-label","CrowRules TV mini-player");
+ const bar=document.createElement("header");bar.className="crtv42-pip-bar";
+ const brand=document.createElement("strong");brand.textContent="CROWRULES TV";
+ const label=document.createElement("span");label.textContent=title;label.title=title;
+ const close=document.createElement("button");close.type="button";close.className="crtv42-pip-close";close.textContent="×";close.setAttribute("aria-label","Close mini-player");close.addEventListener("click",closeInPagePip);
+ const player=document.createElement("div");player.className="crtv42-pip-player";
+ const mini=document.createElement("iframe");mini.title="CrowRules TV mini-player";mini.allow="autoplay; encrypted-media; picture-in-picture; fullscreen";mini.allowFullscreen=true;mini.referrerPolicy="origin";
+ const src=new URL("https://www.youtube.com/embed/"+encodeURIComponent(currentVideo));
+ src.searchParams.set("autoplay","1");src.searchParams.set("start",String(crtvPipResumeAt));src.searchParams.set("enablejsapi","1");src.searchParams.set("playsinline","1");src.searchParams.set("rel","0");src.searchParams.set("origin",location.origin);
+ mini.src=src.href;player.append(mini);bar.append(brand,label,close);overlay.append(bar,player);document.body.append(overlay);crtvPipOverlay=overlay;
+ try{ytPlayer?.pauseVideo?.();}catch{}
+ pipButtonState("▣ CLOSE MINI-PLAYER");
+ const note=$("#crtv42-progress-note");if(note)note.textContent="Mini-player is playing over this CrowRules TV page. Close it to return to the channel player.";
 }
 window.crtv42TrackScheduledPlayer=(p,cid)=>{active={video_id:p.getVideoData?.().video_id||"",channel_id:cid,title:titleFor(p.getVideoData?.().video_id||"")};clearInterval(progressTimer);progressTimer=setInterval(()=>{const id=p.getVideoData?.().video_id||"",pos=p.getCurrentTime?.()||0,dur=p.getDuration?.()||0;if(id&&pos>3&&dur>0){active={video_id:id,channel_id:cid,title:titleFor(id)};save(pos,dur,false);}},10000);};window.crtv42ScheduledPlayerState=(event,p,cid)=>{const id=p.getVideoData?.().video_id||"",dur=p.getDuration?.()||0;if(event.data===window.YT?.PlayerState?.ENDED){active={video_id:id,channel_id:cid,title:titleFor(id)};save(dur,dur,true);}else if(event.data===window.YT?.PlayerState?.PLAYING&&id)active={video_id:id,channel_id:cid,title:titleFor(id)};};
 function init(){if(page==="channel"){ensurePipButton();makeQueue();setupChannel();const media=$("#crtv-stream-player");if(media){active={video_id:videoId||"",channel_id:channelId,title:titleFor(videoId)};media.addEventListener("timeupdate",()=>{paintProgress(media.currentTime,media.duration);});clearInterval(progressTimer);progressTimer=setInterval(()=>{if(media.currentTime>3)save(media.currentTime,media.duration,false);},10000);media.addEventListener("ended",()=>{save(media.duration,media.duration,true);showCountdown();});}attachProgress();}renderHome();getClient().then(loadRemote).catch(()=>{});}
