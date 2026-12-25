@@ -6,6 +6,7 @@ import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
 import { preflightSchedules } from "./preflight.js";
+import { fallbackRecoveryAction } from "./recovery.js";
 
 const required = ["SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","R2_ACCOUNT_ID","R2_ACCESS_KEY_ID","R2_SECRET_ACCESS_KEY","R2_BUCKET","R2_PUBLIC_BASE_URL"];
 for (const name of required) if (!process.env[name]) throw new Error(`Missing required environment variable: ${name}`);
@@ -19,7 +20,7 @@ const s3 = new S3Client({
   credentials: { accessKeyId: process.env.R2_ACCESS_KEY_ID, secretAccessKey: process.env.R2_SECRET_ACCESS_KEY }
 });
 const workerId = process.env.RENDER_INSTANCE_ID || `crtv-${os.hostname()}-${crypto.randomUUID().slice(0,8)}`;
-const version = "3.0.0";
+const version = "3.4.0";
 const root = process.env.PLAYOUT_DIR || "/tmp/crtv-playout";
 const pollMs = Number(process.env.POLL_INTERVAL_MS || 10000);
 const states = new Map();
@@ -154,6 +155,22 @@ async function clearChannel(channelId) {
   states.delete(channelId);
   uploadedSegments.delete(state.dir);
 }
+function waitForSpawn(child, label, timeoutMs=12000) {
+  return new Promise((resolve,reject)=>{
+    if (child.pid) return resolve();
+    const timer=setTimeout(()=>finish(new Error(label+" did not start within "+timeoutMs+"ms")),timeoutMs);
+    const onSpawn=()=>finish();
+    const onError=error=>finish(new Error(label+" failed to spawn: "+error.message));
+    const onExit=(code,signal)=>finish(new Error(label+" exited before startup (code="+code+", signal="+signal+")"));
+    function finish(error) {
+      clearTimeout(timer);
+      child.off("spawn",onSpawn);child.off("error",onError);child.off("exit",onExit);
+      error?reject(error):resolve();
+    }
+    child.once("spawn",onSpawn);child.once("error",onError);child.once("exit",onExit);
+  });
+}
+
 async function launch(channel, item, isFallback=false) {
   const channelId=channel.id;
   await clearChannel(channelId);
@@ -168,6 +185,8 @@ async function launch(channel, item, isFallback=false) {
   const rtmp=startFfmpeg(input,`rtmp://a.rtmp.youtube.com/live2/${key}`,false,loop);
   const current={itemId:item.id,title:item.title,sourceType:item.source_type,isLiveInput:item.source_type==="live_input",hls,rtmp,dir,active:true,isFallback};
   states.set(channelId,current);
+  try { await Promise.all([waitForSpawn(hls,"HLS FFmpeg"),waitForSpawn(rtmp,"YouTube FFmpeg")]); }
+  catch(error) { await clearChannel(channelId); throw error; }
   const onExit=(name)=>code=>{
     if(current.active && !stopping) log("error","ffmpeg process exited",{channelId,name,code});
   };
@@ -193,14 +212,46 @@ async function syncChannel(channel) {
   if (error) throw error;
   const item=items?.[0] || null;
   const existing=states.get(channelId);
-  if (existing?.isFallback && existing.failedItemId===item?.id) {
-    if (existing.hls?.exitCode===null && existing.rtmp?.exitCode===null) return;
-    const fallback={id:null,title:channel.name+" · Emergency Fallback",source_type:channel.fallback_source_type,source_id:channel.fallback_source_id};
-    await launch(channel,fallback,true);
-    const recovered=states.get(channelId);
-    if(recovered) recovered.failedItemId=item?.id;
-    return;
+
+  // A fallback is temporary: periodically retry the scheduled primary source.
+  if (existing?.isFallback && existing.failedItemId===item?.id && item) {
+    const fallbackAlive=existing.hls?.exitCode===null && existing.rtmp?.exitCode===null;
+    const action=fallbackRecoveryAction({
+      now:Date.now(),fallbackAlive,
+      primaryRetryAt:existing.nextPrimaryRetryAt||0,
+      fallbackRetryAt:existing.nextFallbackRetryAt||0
+    });
+    if(action==="wait") return;
+    if(action==="restart_fallback") {
+      const fallback={id:null,title:channel.name+" · Emergency Fallback",source_type:channel.fallback_source_type,source_id:channel.fallback_source_id};
+      await launch(channel,fallback,true);
+      const restarted=states.get(channelId);
+      if(restarted){restarted.failedItemId=item.id;restarted.nextPrimaryRetryAt=Date.now()+60000;restarted.nextFallbackRetryAt=Date.now()+30000;}
+      await record(channelId,{status:"fallback",last_error:"Fallback output interrupted; backup source restarted."},
+        {type:"fallback_restarted",severity:"warning",message:"Fallback output interrupted; backup source restarted.",details:{failed_item_id:item.id}});
+      return;
+    }
+    if(action==="retry_primary") {
+      existing.nextPrimaryRetryAt=Date.now()+60000;
+      try {
+        await launch(channel,item,false);
+        const primary=states.get(channelId);
+        if(primary){primary.recoveryAttempt=true;primary.failedItemId=item.id;}
+        await record(channelId,{status:"starting",last_error:null},
+          {type:"primary_recovery_attempt",severity:"info",message:"Scheduled episode source is being retried after fallback playback.",details:{scheduled_item_id:item.id}});
+      } catch(primaryError) {
+        log("warn","primary source recovery attempt failed",{channelId,error:primaryError.message});
+        const fallback={id:null,title:channel.name+" · Emergency Fallback",source_type:channel.fallback_source_type,source_id:channel.fallback_source_id};
+        await launch(channel,fallback,true);
+        const recovered=states.get(channelId);
+        if(recovered){recovered.failedItemId=item.id;recovered.nextPrimaryRetryAt=Date.now()+60000;recovered.nextFallbackRetryAt=Date.now()+30000;}
+        await record(channelId,{status:"fallback",last_error:primaryError.message},
+          {type:"primary_recovery_failed",severity:"warning",message:"Scheduled source is still unavailable; fallback remains on air.",details:{scheduled_item_id:item.id,error:primaryError.message}});
+      }
+      return;
+    }
   }
+
   if (existing && !existing.isFallback &&
       (existing.hls?.exitCode!==null || existing.rtmp?.exitCode!==null) &&
       channel.fallback_enabled && channel.fallback_source_type && channel.fallback_source_id) {
@@ -208,14 +259,14 @@ async function syncChannel(channel) {
     const fallback={id:null,title:channel.name+" · Emergency Fallback",source_type:channel.fallback_source_type,source_id:channel.fallback_source_id};
     await launch(channel,fallback,true);
     const recovered=states.get(channelId);
-    if(recovered) recovered.failedItemId=failedItemId;
+    if(recovered){recovered.failedItemId=failedItemId;recovered.nextPrimaryRetryAt=Date.now()+60000;recovered.nextFallbackRetryAt=Date.now()+30000;}
     await record(channelId,{status:"fallback",last_error:"A broadcast output process exited; emergency fallback started."},
       {type:"fallback_recovery",severity:"warning",message:"Broadcast output process exited; emergency fallback started.",details:{failed_item_id:failedItemId}});
     return;
   }
   if (!item) {
     if (channel.fallback_enabled && channel.fallback_source_type && channel.fallback_source_id) {
-      const fallback={id:null,title:`${channel.name} · Network Fallback`,source_type:channel.fallback_source_type,source_id:channel.fallback_source_id};
+      const fallback={id:null,title:channel.name+" · Network Fallback",source_type:channel.fallback_source_type,source_id:channel.fallback_source_id};
       if (!existing?.isFallback || existing.hls?.exitCode!==null || existing.rtmp?.exitCode!==null) await launch(channel,fallback,true);
       return;
     }
@@ -232,7 +283,7 @@ async function syncChannel(channel) {
       log("error","scheduled playout failed; attempting fallback",{channelId,error:scheduledError.message});
       await launch(channel,fallback,true);
       const recovered=states.get(channelId);
-      if(recovered) recovered.failedItemId=item.id;
+      if(recovered){recovered.failedItemId=item.id;recovered.nextPrimaryRetryAt=Date.now()+60000;recovered.nextFallbackRetryAt=Date.now()+30000;}
       await record(channelId,{status:"fallback",last_error:scheduledError.message,stream_detail:JSON.stringify({youtube:"starting",hls:"starting",fallback:true,recovery_reason:scheduledError.message})},
         {type:"fallback_recovery",severity:"warning",message:"Scheduled item failed; emergency fallback started.",details:{scheduled_item_id:item.id,error:scheduledError.message}});
       return;
