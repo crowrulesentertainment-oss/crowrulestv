@@ -149,7 +149,7 @@ async function createChannel(event){
  const button=$("#create-channel-submit"),name=$("#new-channel-name").value.trim();
  if(button.disabled)return;
  if(!name){notice("Enter a channel name before creating the channel.","error");return;}
- const base=name.normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,48)||"channel";
+ const base=name.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,48)||"channel";
  const existing=new Set(channels.map(c=>String(c.id)));
  const number=channels.reduce((max,c)=>Math.max(max,Number(c.channel_number)||0),0)+1;
  let id=base;
@@ -182,7 +182,7 @@ async function deleteChannel(event){
   ]);
   for(const [label,result] of [["program schedule",programs],["playout queue",playout],["playlists",playlists]])if(result.error)throw new Error("Could not inspect related "+label+": "+result.error.message);
   const p=programs.count||0,q=playout.count||0,l=playlists.count||0;
-  const message="Permanently delete CH "+channel.channel_number+" · "+channel.name+"?\\n\\nThis will also delete "+p+" program schedule entr"+(p===1?"y":"ies")+", "+q+" playout item"+(q===1?"":"s")+", "+l+" playlist"+(l===1?"":"s")+" and its fallback settings. Related homepage banners and incident history will be preserved but detached from this channel.\\n\\nThis cannot be undone.";
+  const message="Permanently delete CH "+channel.channel_number+" · "+channel.name+"?\n\nThis will also delete "+p+" program schedule entr"+(p===1?"y":"ies")+", "+q+" playout item"+(q===1?"":"s")+", "+l+" playlist"+(l===1?"":"s")+" and its fallback settings. Related homepage banners and incident history will be preserved but detached from this channel.\n\nThis cannot be undone.";
   if(!window.confirm(message))return;
   button.textContent="Deleting…";
   const operations=[
@@ -504,7 +504,7 @@ function exportTvMembersCsv(){
  if(!tvMemberRows.length){notice('No TV member records are loaded to export.','error');return;}
  const columns=['display_name','username','plan_name','plan_key','status','started_at','created_at','ends_at'];
  const quote=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
- const csv=[columns.join(','),...tvMemberRows.map(r=>columns.map(k=>quote(r[k])).join(','))].join('\\r\\n');
+ const csv=[columns.join(','),...tvMemberRows.map(r=>columns.map(k=>quote(r[k])).join(','))].join('\\r\n');
  const url=URL.createObjectURL(new Blob(['\\uFEFF',csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='crowrules-tv-members-'+new Date().toISOString().slice(0,10)+'.csv';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);notice('CrowRules TV member CSV exported.','ok');
 }
 function exportAudienceCsv(){
