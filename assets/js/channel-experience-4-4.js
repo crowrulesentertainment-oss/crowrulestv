@@ -65,7 +65,7 @@ function recommendationPrograms(){
  const watched=new Set(progress.map(p=>p.video_id).filter(Boolean));
  const saved=new Set(library.filter(x=>x.item_type==="episode").map(x=>x.item_id));
  const preferred=new Set(genres.map(norm));
- const ranked=programs.map(p=>{const c=channelById(p.channel_id||p.channelId);let score=0;if(preferred.has(norm(genreOf(c))))score+=5;if(c?.is_featured||p.is_featured)score+=2;if((visits.some(v=>v.channel_id===c?.id)||progress.some(v=>v.channel_id===c?.id)))score+=1;return {...p,channel_id:c?.id||p.channel_id||p.channelId,_score:score};}).filter(p=>!watched.has(p.video_id||p.videoId)&&!saved.has(p.video_id||p.videoId)).sort((a,b)=>b._score-a._score);
+ const ranked=programs.map(p=>{const c=channelById(p.channel_id||p.channelId);let score=0;if(preferred.has(norm(genreOf(c))))score+=5;if(c?.is_featured||p.is_featured)score+=2;if((visits.some(v=>v.channel_id===c?.id)||progress.some(v=>v.channel_id===c?.id)))score+=1;return {...p,channel_id:c?.id||p.channel_id||p.channelId,_score:score};}).filter(p=>channelById(p.channel_id||p.channelId)&&!watched.has(p.video_id||p.videoId)&&!saved.has(p.video_id||p.videoId)).sort((a,b)=>b._score-a._score);
  return uniquePrograms(ranked);
 }
 function render(){
@@ -74,7 +74,7 @@ function render(){
  let host=$("#crtv44-discovery");
  if(!host){host=document.createElement("section");host.id="crtv44-discovery";host.className="crtv44-discovery";const anchor=$("#crtv43-library")||$("#crtv42-continue")||status;anchor.after(host);}
  const allGenres=genreOptions(),top=scoreChannels(),rec=recommendationPrograms();
- const recent=uniquePrograms(programs.filter(p=>p.created_at).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at))).slice(0,8);
+ const recent=uniquePrograms(programs.filter(p=>channelById(p.channel_id||p.channelId)&&p.created_at).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at))).slice(0,8);
  const because=top.length?uniquePrograms(programs.filter(p=>{const c=channelById(p.channel_id||p.channelId);return c&&norm(genreOf(c))===norm(genreOf(top[0]))&&!top.some(t=>t.id===c.id); })): [];
  const trending=top.slice(0,8).map(c=>({channel_id:c.id,title:c.name,art:c.art||c.artwork_url,description:c.description}));
  const genreChips=allGenres.map(g=>'<button type="button" data-genre="'+esc(g)+'" class="'+(genres.some(x=>norm(x)===norm(g))?"active":"")+'" aria-pressed="'+genres.some(x=>norm(x)===norm(g))+'">'+esc(g)+'</button>').join("");
