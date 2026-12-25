@@ -50,7 +50,7 @@ var shelves=results[0].data||[],creators=results[1].data||[],events=results[2].d
 var itemResult=shelfIds.length?await client.from("crtv_editorial_shelf_items").select("id,shelf_id,item_type,item_key,title_override,description_override,image_url,display_order,is_visible,starts_at,ends_at").in("shelf_id",shelfIds).eq("is_visible",true).or("starts_at.is.null,starts_at.lte."+stamp).or("ends_at.is.null,ends_at.gt."+stamp).order("display_order"):{data:[],error:null};
 if(itemResult.error)throw itemResult.error;
 var rows=itemResult.data||[],items=new Map();rows.forEach(function(i){if(!items.has(i.shelf_id))items.set(i.shelf_id,[]);items.get(i.shelf_id).push(i);});
-var ids=function(type){return Array.from(new Set(rows.filter(function(i){return i.item_type===type;}).map(function(i){return i.item_key;}));};
+var ids=function(type){return Array.from(new Set(rows.filter(function(i){return i.item_type===type;}).map(function(i){return i.item_key;})));};
 var channelIds=ids("channel"),programIds=ids("program"),eventIds=ids("event");
 var lookups=await Promise.all([
 channelIds.length?client.from("crtv_channels").select("id,name,genre,description,artwork_url").in("id",channelIds):{data:[],error:null},
