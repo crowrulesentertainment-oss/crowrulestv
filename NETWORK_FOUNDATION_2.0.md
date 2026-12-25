@@ -193,3 +193,5 @@ Implemented as an additive extension to Community Experience 2.1.
 - Annual Community Awards ceremony details are stored with each award season: date/time, time zone, location, optional stream URL, notes and a public visibility toggle. Mission Control can publish ceremony details; the homepage displays published ceremony details.
 - Individual streak and referral rows are not publicly readable. Privileged routines are kept in the non-exposed private schema; public RPC wrappers run as invoker.
 - Streak day boundaries are UTC. Ceremony display uses the season's configured time zone.
+
+- Daily check-in is a once-per-UTC-day action available to active free TV members; the database rejects duplicate check-ins and the member dashboard reports the current streak.
