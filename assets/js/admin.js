@@ -720,10 +720,10 @@ async function fetchYouTubePlaylistIds(playlistId){
   let player,finished=false,tries=0,ready=false,poll;
   const finish=(err,value)=>{if(finished)return;finished=true;clearInterval(poll);try{player?.destroy();}catch{}host.remove();err?reject(err):resolve(value);};
   player=new YT.Player(host,{width:1,height:1,playerVars:{listType:"playlist",list:playlistId,playsinline:1},events:{
-   onReady:()=>{ready=true;},
+   onReady:()=>{ready=true;try{player.cuePlaylist({list:playlistId,listType:"playlist",index:0});}catch(error){finish(error);}},
    onError:e=>finish(new Error("YouTube playlist player error "+e.data+"."))
   }});
-  poll=setInterval(()=>{if(ready){const ids=player?.getPlaylist?.()||[];if(ids.length){finish(null,ids);return;}}if(++tries>=35)finish(new Error("Playlist could not be read. It may be private, empty, or unavailable."));},400);
+  poll=setInterval(()=>{if(ready){const ids=player?.getPlaylist?.()||[];if(ids.length){finish(null,ids);return;}}if(++tries>=45)finish(new Error("Playlist could not be read after requesting it from YouTube. Confirm it is public, embeddable, and contains videos."));},400);
  });
 }
 async function fetchPlaylistVideoRuntime(videoId){
