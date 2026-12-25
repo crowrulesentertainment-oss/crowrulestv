@@ -35,7 +35,7 @@ create policy "Public read scheduled programming queue" on public.crtv_programmi
 create policy "Network admins manage recurring series schedules" on public.crtv_series_schedules for all to authenticated using(coalesce(auth.jwt()->'app_metadata'->>'role','') in ('network_admin','network_owner')) with check(coalesce(auth.jwt()->'app_metadata'->>'role','') in ('network_admin','network_owner'));
 grant insert,update,delete on public.crtv_programming_queue to authenticated;
 grant select (id,submission_id,channel_id,title,description,planned_start,duration_seconds,rotation_mode,rotation_order,series_schedule_id,status,program_id,created_at,updated_at,scheduled_end) on public.crtv_programming_queue to authenticated;
-grant select on public.crtv_programming_queue to anon;
+grant select (id,channel_id,title,description,planned_start,scheduled_end,duration_seconds,rotation_mode,status,program_id) on public.crtv_programming_queue to anon;
 grant select,insert,update,delete on public.crtv_series_schedules to authenticated;
 revoke select on public.crtv_programming_queue from anon;
 create or replace view public.crtv_public_programming_calendar with (security_invoker=false) as select q.id,q.channel_id,c.channel_number,c.name as channel_name,q.title,q.description,q.planned_start,q.scheduled_end,q.duration_seconds,q.rotation_mode,q.status,q.program_id from public.crtv_programming_queue q join public.crtv_channels c on c.id=q.channel_id where q.status in ('scheduled','aired') and c.is_active=true;
