@@ -183,3 +183,13 @@ Implemented as an additive extension to Community Experience 2.1.
 - The raw award-vote table is not selectable by anon; member challenge progress is not selectable by anon and is owner-scoped for authenticated members.
 - JavaScript syntax checks passed for both Community Experience scripts after the Mission Control repair.
 - A full browser walkthrough with multiple member accounts has not been performed. GitHub commits and database changes are complete; GitHub Pages publication and live sign-in/voting flows still need browser verification.
+
+
+## Community Experience 2.3
+
+- Daily CrowPass streaks track distinct active member participation days from channel exploration and community poll voting. The database stores current and longest streaks; milestone awards unlock at 3, 7 and 30 consecutive days.
+- Referral codes are created for members on demand. Referral claims require an active CrowRules TV membership, reject self-referrals and duplicate claims, and award the inviting member the Community Builder achievement (100 points).
+- The Membership dashboard displays streak status, a personal invite link, qualified referral count and a referral-code claim form. Invite URLs prefill the claim form.
+- Annual Community Awards ceremony details are stored with each award season: date/time, time zone, location, optional stream URL, notes and a public visibility toggle. Mission Control can publish ceremony details; the homepage displays published ceremony details.
+- Individual streak and referral rows are not publicly readable. Privileged routines are kept in the non-exposed private schema; public RPC wrappers run as invoker.
+- Streak day boundaries are UTC. Ceremony display uses the season's configured time zone.
