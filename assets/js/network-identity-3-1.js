@@ -14,9 +14,8 @@
     "crowrules-originals":[174.61,261.63,349.23],
     "sports-beyond":[246.94,369.99,493.88]
   };
-  const soundKey="crtv-channel-sound-enabled";
   let audioContext=null;
-  let soundEnabled=localStorage.getItem(soundKey)==="1";
+  let soundEnabled=false;
   let soundButton=null;
   const currentId = () => new URLSearchParams(location.search).get("id") || "";
   const channelFor = id => catalog.find(c=>c.id===id);
@@ -51,7 +50,6 @@
     soundButton.innerHTML=soundEnabled?"♪ CHANNEL SOUND ON":"♫ ENABLE CHANNEL SOUND";
     soundButton.addEventListener("click",()=>{
       soundEnabled=!soundEnabled;
-      localStorage.setItem(soundKey,soundEnabled?"1":"0");
       soundButton.setAttribute("aria-pressed",String(soundEnabled));
       soundButton.innerHTML=soundEnabled?"♪ CHANNEL SOUND ON":"♫ ENABLE CHANNEL SOUND";
       if(soundEnabled) playSignature(currentId());
@@ -70,7 +68,6 @@
     overlay.innerHTML='<div class="crtv-opening-scan"></div><div class="crtv-opening-orbit"></div><div class="crtv-opening-content"><div class="crtv-opening-network">CROWRULES<span>+</span> ORIGINAL NETWORK <i></i> TACOMA / 253</div><div class="crtv-opening-logo"><img src="'+safe(logo)+'" alt=""></div><div class="crtv-opening-number">CHANNEL '+safe(channel.number||"—")+' <span>·</span> '+safe(channel.genre||"ORIGINAL PROGRAMMING").toUpperCase()+'</div><h1>'+safe(channel.name)+'</h1><p>'+safe(channel.description||"A distinct voice. A different frequency. The CrowRules+ network.")+'</p><div class="crtv-opening-rule"><i></i></div><small>NOW TUNING IN</small></div><button class="crtv-opening-skip" type="button">SKIP INTRO ↗</button>';
     document.body.appendChild(overlay);
     addSoundControl(overlay);
-    if(options.transition) playSignature(channel.id);
     let finished=false;
     const finish=()=>{if(finished)return;finished=true;overlay.classList.add("is-closing");if(soundButton)document.body.appendChild(soundButton);window.setTimeout(()=>overlay.remove(),650);};
     overlay.querySelector(".crtv-opening-skip").addEventListener("click",finish);
