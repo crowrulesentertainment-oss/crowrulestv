@@ -8,6 +8,19 @@ function style(){
  if(document.getElementById("crtv-community-style"))return;
  var s=document.createElement("style");s.id="crtv-community-style";s.textContent=`
 .crtv-community{max-width:1200px;margin:26px auto;padding:0 4%}.crtv-community-card{background:linear-gradient(145deg,#151e28,#0b1118);border:1px solid #ffffff20;border-radius:14px;padding:22px;margin:18px 0;color:#f4f5f6}.crtv-community-kicker{font-size:9px;letter-spacing:2px;color:#d4b77c;font-weight:800}.crtv-community-card h2{font:800 clamp(25px,4vw,34px)/1.05 "Barlow Condensed",sans-serif;margin:8px 0}.crtv-community-card p{color:#b6c0c8;font-size:12px;line-height:1.7}.crtv-poll-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:9px;margin:16px 0}.crtv-poll-option{border:1px solid #ffffff25;border-radius:8px;background:#0a1119;color:#fff;padding:13px;text-align:left;cursor:pointer;position:relative;overflow:hidden}.crtv-poll-option:disabled{cursor:default;opacity:1}.crtv-poll-option.selected{border-color:#d4b77c}.crtv-poll-option .crtv-poll-bar{position:absolute;inset:0 auto 0 0;background:#a82e3b44;pointer-events:none}.crtv-poll-option b,.crtv-poll-option small{position:relative;z-index:1;display:block}.crtv-poll-option small{font-size:10px;color:#d6dce0;margin-top:5px}.crtv-community-cta{display:inline-block;padding:11px 15px;border-radius:7px;background:#b72b3a;color:white;font-weight:800;font-size:10px;letter-spacing:.8px;text-decoration:none;border:0;cursor:pointer}.crtv-crowpass-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:9px;margin-top:15px}.crtv-crowpass-badge{border:1px solid #ffffff20;border-radius:9px;background:#0b121a;padding:13px}.crtv-crowpass-badge .icon{font-size:24px}.crtv-crowpass-badge b{display:block;margin:6px 0 3px}.crtv-crowpass-badge small{display:block;color:#aab5bf;font-size:10px;line-height:1.6}.crtv-crowpass-badge.earned{border-color:#9a754b;background:linear-gradient(145deg,#241e18,#0b121a)}.crtv-crowpass-points{font:800 32px "Barlow Condensed",sans-serif;color:#e2c98e}.crtv-community-status{font-size:11px;color:#d4b77c;min-height:18px}.crtv-community-card a{color:#e7d4a6}.crtv-community-error{color:#ffb9c0}
+.crtv-community-pulse-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin:18px 0}
+.crtv-pulse-card{background:linear-gradient(145deg,#151e28,#0b1118);border:1px solid #ffffff20;border-radius:14px;padding:20px;color:#f4f5f6}
+.crtv-pulse-card h3{font:800 25px "Barlow Condensed",sans-serif;margin:7px 0 14px}
+.crtv-leaderboard-row,.crtv-activity-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid #ffffff14}
+.crtv-rank{font:800 20px "Barlow Condensed",sans-serif;color:#d4b77c;min-width:26px}
+.crtv-leaderboard-row b,.crtv-activity-row b{display:block;font-size:12px}
+.crtv-leaderboard-row small,.crtv-activity-row small{display:block;color:#9eabb7;font-size:10px;margin-top:3px}
+.crtv-level-track,.crtv-progress-track{height:7px;background:#ffffff18;border-radius:20px;overflow:hidden;margin:9px 0}
+.crtv-level-fill,.crtv-progress-track i{display:block;height:100%;background:linear-gradient(90deg,#9d2533,#d7b777);border-radius:20px}
+.crtv-level-meta{display:flex;justify-content:space-between;color:#b9c3cb;font-size:10px}
+.crtv-achievement-progress{margin-top:8px;color:#b8c2ca;font-size:9px;letter-spacing:.5px}
+.crtv-pulse-empty{color:#aeb8c1;font-size:11px;line-height:1.6;padding:12px 0}
+.crtv-member-activity{margin-top:18px;border-top:1px solid #ffffff20;padding-top:14px}
 @media(max-width:650px){.crtv-community{padding:0 3%}.crtv-community-card{padding:16px}}
 `;document.head.appendChild(s);
 }
@@ -41,6 +54,32 @@ async function loadHomePoll(){
   });
  }catch(e){console.warn("[CrowRules TV] Community poll unavailable:",e);}finally{homeBusy=false;}
 }
+function levelFor(points){
+ var levels=[{name:"Hatchling",min:0,next:100,order:1},{name:"Scout",min:100,next:250,order:2},{name:"Pathfinder",min:250,next:500,order:3},{name:"Sentinel",min:500,next:1000,order:4},{name:"Legend",min:1000,next:1000,order:5}];
+ var current=levels.filter(function(x){return points>=x.min;}).pop()||levels[0];
+ return {name:current.name,order:current.order,next:current.next,progress:current.order===5?100:Math.max(0,Math.min(100,Math.round((points-current.min)/(current.next-current.min)*100)))};
+}
+async function loadCommunityPulse(){
+ if(document.body.dataset.page!=="home")return;
+ var db=safeClient(),root=document.getElementById("app"),hero=root&&root.querySelector(".pluto-hero");if(!db||!hero)return;
+ var mount=document.getElementById("crtv-community-pulse");
+ if(!mount){mount=document.createElement("section");mount.id="crtv-community-pulse";mount.className="crtv-community";var poll=document.getElementById("crtv-community-poll");(poll||hero).insertAdjacentElement("afterend",mount);}
+ var results=await Promise.all([
+  db.from("crtv_crowpass_public_leaderboard").select("username,display_name,points,level_name,level_order,level_progress").order("points",{ascending:false}).order("username").limit(10),
+  db.from("crtv_member_activity").select("member_username,display_name,event_type,event_label,created_at").order("created_at",{ascending:false}).limit(12)
+ ]);
+ if(results[0].error||results[1].error){mount.innerHTML='<article class="crtv-pulse-card"><div class="crtv-community-kicker">CROW COMMUNITY</div><p class="crtv-pulse-empty">Community updates are temporarily unavailable.</p></article>';return;}
+ var leaders=results[0].data||[],activity=results[1].data||[];
+ mount.innerHTML='<div class="crtv-community-pulse-grid"><section class="crtv-pulse-card"><div class="crtv-community-kicker">CROWPASS · PUBLIC OPT-IN</div><h3>Community Leaderboard</h3>'+(leaders.length?leaders.map(function(m,i){return '<div class="crtv-leaderboard-row"><span class="crtv-rank">'+String(i+1).padStart(2,"0")+'</span><div style="flex:1"><b>'+esc(m.display_name||m.username)+'</b><small>@'+esc(m.username)+' · '+esc(m.level_name)+'</small></div><strong>'+Number(m.points||0)+' pts</strong></div>';}).join(""):'<p class="crtv-pulse-empty">The leaderboard is waiting for members who choose to make their profiles public.</p>')+'<a class="crtv-community-cta" href="members.html">MEET THE MEMBERS</a></section><section class="crtv-pulse-card"><div class="crtv-community-kicker">LIVE COMMUNITY MOMENTS</div><h3>Member Activity</h3>'+(activity.length?activity.map(function(a){return '<div class="crtv-activity-row"><span>'+(a.event_type==="achievement"?"🏅":a.event_type==="channel_visit"?"📺":"🗳️")+'</span><div><b>'+esc(a.display_name)+' · '+esc(a.event_label)+'</b><small>'+new Date(a.created_at).toLocaleString()+'</small></div></div>';}).join(""):'<p class="crtv-pulse-empty">When public members earn achievements, explore channels and vote, their community moments will appear here.</p>')+'</section></div>';
+}
+async function recordChannelVisit(){
+ if(document.body.dataset.page!=="channel")return;
+ var db=safeClient(),channelId=new URLSearchParams(location.search).get("id");if(!db||!channelId)return;
+ try{var auth=await db.auth.getUser(),user=auth.data&&auth.data.user;if(!user)return;
+  var result=await db.from("crtv_member_channel_visits").insert({user_id:user.id,channel_id:channelId});
+  if(result.error&&result.error.code!=="23505")console.warn("[CrowRules TV] Channel exploration could not be recorded:",result.error.message);
+ }catch(e){console.warn("[CrowRules TV] Channel exploration tracking unavailable:",e);}
+}
 function renderCrowPass(){
  var host=document.getElementById("membership-app"),dashboard=host&&host.querySelector(".member-dashboard"),db=safeClient();if(!dashboard||!db||crowpassBusy||dashboard.querySelector("#crtv-crowpass"))return;
  crowpassBusy=true;
@@ -52,14 +91,15 @@ function renderCrowPass(){
   ]);
   if(catalog.error||awards.error){console.warn("[CrowRules TV] CrowPass could not load:",catalog.error||awards.error);crowpassBusy=false;return;}
   var earned=new Map((awards.data||[]).map(function(a){return [a.achievement_id,a];})),total=(catalog.data||[]).reduce(function(n,a){return n+(earned.has(a.id)?Number(a.points)||0:0);},0);
-  var section=document.createElement("section");section.id="crtv-crowpass";section.className="crtv-community-card";section.innerHTML='<div class="crtv-community-kicker">FREE MEMBER RECOGNITION</div><h2>My CrowPass</h2><p>Your participation and community contributions earn recognition. CrowPass is free and is not a paid membership tier.</p><div class="crtv-crowpass-points">'+total+' <span style="font:600 11px DM Sans,sans-serif;color:#b6c0c8">CROWPASS POINTS</span></div><div class="crtv-crowpass-grid">'+(catalog.data||[]).map(function(a){var got=earned.get(a.id);return '<article class="crtv-crowpass-badge '+(got?"earned":"")+'"><div class="icon">'+esc(a.icon||"🪶")+'</div><b>'+esc(a.name)+'</b><small>'+esc(a.description||"CrowRules TV community achievement.")+'</small><small style="margin-top:7px">'+(got?"EARNED · "+new Date(got.awarded_at).toLocaleDateString():Number(a.points||0)+" POINTS · NOT YET EARNED")+'</small></article>';}).join("")+'</div>';
+  var section=document.createElement("section");section.id="crtv-crowpass";section.className="crtv-community-card";section.innerHTML='<div class="crtv-community-kicker">FREE MEMBER RECOGNITION</div><h2>My CrowPass</h2><p>Your participation and community contributions earn recognition. CrowPass is free and is not a paid membership tier.</p><div class="crtv-crowpass-points">'+total+' <span style="font:600 11px DM Sans,sans-serif;color:#b6c0c8">CROWPASS POINTS</span></div><div class="crtv-level-meta"><b>LEVEL '+level.order+' · '+level.name+'</b><span>'+(level.order===5?"MAX LEVEL":total+" / "+level.next+" POINTS")+'</span></div><div class="crtv-level-track"><i class="crtv-level-fill" style="width:'+level.progress+'%"></i></div><p>'+(level.order===5?"You have reached the highest CrowPass level.":(level.next-total)+" points to "+(["","Scout","Pathfinder","Sentinel","Legend"][level.order])+".")+'</p><div class="crtv-crowpass-grid">'+(catalog.data||[]).map(function(a){var got=earned.get(a.id),progress=got?100:a.code==="channel-explorer"?Math.min(100,Math.round(visitCount/3*100)):a.code==="community-voice"?Math.min(100,voteCount?100:0):0,progressText=got?"COMPLETED":a.code==="channel-explorer"?(Math.min(visitCount,3)+"/3 CHANNELS EXPLORED"):a.code==="community-voice"?(voteCount?"1/1 VOTE":"0/1 VOTES"):a.code==="first-look"?"MEMBERSHIP MILESTONE":"NETWORK RECOGNITION";return '<article class="crtv-crowpass-badge '+(got?"earned":"")+'"><div class="icon">'+esc(a.icon||"🪶")+'</div><b>'+esc(a.name)+'</b><small>'+esc(a.description||"CrowRules TV community achievement.")+'</small><div class="crtv-progress-track"><i style="width:'+progress+'%"></i></div><div class="crtv-achievement-progress">'+progressText+'</div><small style="margin-top:7px">'+(got?"EARNED · "+new Date(got.awarded_at).toLocaleDateString():Number(a.points||0)+" POINTS")+'</small></article>';}).join("")+'</div><div class="crtv-member-activity"><div class="crtv-community-kicker">YOUR PARTICIPATION</div><b>Recent Activity</b>'+(personalActivity.length?personalActivity.map(function(x){return '<div class="crtv-activity-row"><span>'+x.icon+'</span><div><b>'+esc(x.label)+'</b><small>'+new Date(x.at).toLocaleString()+'</small></div></div>';}).join(""):'<p class="crtv-pulse-empty">Your achievements and community votes will appear here as you participate.</p>')+'</div>';
   var target=dashboard.querySelector(".member-columns");if(target)target.insertAdjacentElement("beforebegin",section);else dashboard.appendChild(section);
   crowpassBusy=false;
  }).catch(function(e){crowpassBusy=false;console.warn("[CrowRules TV] CrowPass render failed:",e);});
 }
 function boot(){
  style();
- if(document.body.dataset.page==="home"){loadHomePoll();homeTimer=setInterval(loadHomePoll,30000);var homeRoot=document.getElementById("app");if(homeRoot){var homeObserver=new MutationObserver(function(){if(homeRoot.querySelector(".pluto-hero"))loadHomePoll();});homeObserver.observe(homeRoot,{childList:true,subtree:true});}}
+ if(document.body.dataset.page==="home"){loadHomePoll();loadCommunityPulse();homeTimer=setInterval(function(){loadHomePoll();loadCommunityPulse();},30000);var homeRoot=document.getElementById("app");if(homeRoot){var homeObserver=new MutationObserver(function(){if(homeRoot.querySelector(".pluto-hero")){loadHomePoll();loadCommunityPulse();}});homeObserver.observe(homeRoot,{childList:true,subtree:true});}}
+ if(document.body.dataset.page==="channel")recordChannelVisit();
  if(document.body.dataset.page==="membership"){
   var observer=new MutationObserver(function(){renderCrowPass();});
   var host=document.getElementById("membership-app");if(host){observer.observe(host,{childList:true,subtree:true});renderCrowPass();}
