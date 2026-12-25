@@ -3,6 +3,6 @@ async function render(){const rows=await db.from("crtv_premiere_promotions").sel
  const home=document.getElementById("app");if(home){let mount=home.querySelector("#crtv-home-premieres");if(!mount){mount=document.createElement("section");mount.id="crtv-home-premieres";mount.className="crtv-premiere-shelf";const hero=home.querySelector(".neo-hero, .pluto-hero");if(hero)hero.insertAdjacentElement("afterend",mount);}if(mount)mount.innerHTML='<div class="discovery-intro"><div><span class="discovery-kicker">COMING UP ON THE NETWORK</span><h2>Premiere Spotlight</h2><p>Creator premieres selected for the CrowRules TV audience.</p></div><a href="programming.html">FULL PROGRAMMING CALENDAR ↗</a></div><div class="crtv-premiere-grid">'+html+'</div>';}
  const cal=document.getElementById("crtv-premiere-promotions");if(cal)cal.innerHTML='<div class="discovery-intro"><div><span class="discovery-kicker">NETWORK SPOTLIGHT</span><h2>Upcoming Premieres</h2><p>Featured programs selected by CrowRules TV Mission Control.</p></div></div><div class="crtv-premiere-grid">'+html+'</div>';
 }
-function boot(){render().catch(console.warn);const app=document.getElementById("app");if(app)new MutationObserver(()=>{if(app.querySelector(".neo-hero, .pluto-hero")&&!app.querySelector("#crtv-home-premieres"))render().catch(console.warn);}).observe(app,{childList:true,subtree:true});}
-if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot,{once:true});else boot();setInterval(()=>{if(!document.hidden)render().catch(console.warn);},60000);
+function boot(){render().catch(console.warn);}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot,{once:true});else boot();
 })();
