@@ -115,6 +115,8 @@
           detail: {
             currentViewers: state.current ? [...state.current.values()].reduce((a, b) => a + b, 0) : null,
             totalChannelViews: state.views ? [...state.views.values()].reduce((a, b) => a + b, 0) : null,
+            channelViews: Object.fromEntries(state.views || []),
+            currentViewersByChannel: Object.fromEntries(state.current || []),
             updatedAt: state.lastSuccess
           }
         }));
@@ -148,7 +150,7 @@
     }).observe(appRoot, { childList: true, subtree: true });
   }
 
-  window.CrowRulesTVCounters = { refresh, paint: paintAll };
+  window.CrowRulesTVCounters = { refresh, paint: paintAll, snapshot: () => ({ channelViews: Object.fromEntries(state.views || []), currentViewersByChannel: Object.fromEntries(state.current || []) }) };
   refresh();
   schedule();
   document.addEventListener("visibilitychange", () => {
