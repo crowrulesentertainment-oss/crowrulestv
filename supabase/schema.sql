@@ -130,3 +130,9 @@ create policy "Network admins manage playout schedule"
 on public.crtv_playout_schedule for all to authenticated
 using ((select auth.jwt() -> 'app_metadata' ->> 'role') in ('network_admin','network_owner'))
 with check ((select auth.jwt() -> 'app_metadata' ->> 'role') in ('network_admin','network_owner'));
+
+-- Originating YouTube channel metadata for per-video Subscribe links.
+-- These columns are optional: no account is inferred or assigned automatically.
+alter table public.crtv_channels add column if not exists youtube_channel_url text;
+alter table public.crtv_channel_playlists add column if not exists youtube_channel_url text;
+alter table public.crtv_programs add column if not exists youtube_channel_url text;
