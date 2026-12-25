@@ -322,8 +322,8 @@
     const host=$("#guide-video-library");if(!host)return;
     const playlists=[];
     data.channels.forEach(c=>{
-      if(Array.isArray(c.playlists)&&c.playlists.length)(c.playlists||[]).forEach(p=>playlists.push({channel:c,title:p.title,playlistId:p.id}));
-      else if(c.playlistId)playlists.push({channel:c,title:c.name,playlistId:c.playlistId});
+      if(Array.isArray(c.playlists)&&c.playlists.length)(c.playlists||[]).forEach(p=>playlists.push({channel:c,title:p.title,playlistId:p.id,playbackOrder:p.playback_order||"oldest_first"}));
+      else if(c.playlistId)playlists.push({channel:c,title:c.name,playlistId:c.playlistId,playbackOrder:"oldest_first"});
     });
     const unique=[...new Map(playlists.map(p=>[p.playlistId,p])).values()];
     host.innerHTML=unique.map((p,i)=>`<section class="guide-video-group" data-guide-playlist="${esc(p.playlistId)}"><div class="guide-video-heading"><div><span class="eyebrow">CHANNEL ${esc(p.channel.number)} · ${esc(p.title)}</span><h3>${esc(p.title)}</h3></div><a class="text-link" href="https://www.youtube.com/playlist?list=${encodeURIComponent(p.playlistId)}" target="_blank" rel="noopener">Full playlist ↗</a></div><div class="guide-video-grid"><div class="guide-video-loading">Loading actual YouTube episode titles…</div></div></section>`).join("");
@@ -350,7 +350,8 @@
           setTimeout(()=>finish([]),15000);
         });
         if(!ids.length)throw new Error("Playlist videos are unavailable.");
-        const cards=ids.map((id,index)=>({id,title:"Episode "+(index+1),index}));
+        const orderedIds=item.playbackOrder==="oldest_first"?ids.slice().reverse():ids;
+        const cards=orderedIds.map((id,index)=>({id,title:"Episode "+(index+1),index}));
         grid.innerHTML=cards.map(video=>`<a class="guide-video-card" href="https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}&list=${encodeURIComponent(item.playlistId)}" target="_blank" rel="noopener"><img src="https://i.ytimg.com/vi/${encodeURIComponent(video.id)}/mqdefault.jpg" alt="" loading="lazy"><span class="guide-video-number">EPISODE ${video.index+1}</span><strong>${esc(video.title)}</strong><small>Watch episode ↗</small></a>`).join("");
       }catch(error){
         mount.remove();
