@@ -146,7 +146,7 @@ language sql stable security definer set search_path='' as $$
  left join lateral(select count(*) episodes from public.crtv_creator_updates x where x.creator_profile_id=cp.id and x.is_published=true and x.update_kind='episode' and x.published_at >= now()-interval '30 days') e on true
  left join lateral(select (select count(*) from public.crtv_creator_discussions x where x.creator_profile_id=cp.id and x.is_hidden=false and x.created_at >= now()-interval '30 days')+(select count(*) from public.crtv_creator_discussion_comments x join public.crtv_creator_discussions t on t.id=x.discussion_id where t.creator_profile_id=cp.id and t.is_hidden=false and x.is_hidden=false and x.created_at >= now()-interval '30 days') posts) d on true
  where cp.approval_status='approved' and cp.is_published=true
- order by growth_score desc,cp.display_name asc limit 50
+ order by (coalesce(f.followers,0)*5+coalesce(v.views,0)+coalesce(e.episodes,0)*10+coalesce(d.posts,0)*3) desc,cp.display_name asc limit 50
 $$;
 revoke all on function public.crtv_creator_growth_rankings() from public;
 grant execute on function public.crtv_creator_growth_rankings() to anon,authenticated;
