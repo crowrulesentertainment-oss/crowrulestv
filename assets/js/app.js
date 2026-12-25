@@ -11,6 +11,7 @@
   const page = document.body.dataset.page || "home";
   const localDateKey = date => {const d=new Date(date.getTime()-date.getTimezoneOffset()*60000);return d.toISOString().slice(0,10);};
   let epgSelectedDate=localDateKey(new Date());
+  let guideClockTimer=null;
   let epgViewMode="hourly";
   let epgFilterMode="all";
   let epgSearchTerm="";
@@ -217,6 +218,7 @@
     if(page==="channel") initChannelStreamPlayer();
     if(page==="home") startHomeHeroRotation();
     if(page==="guide"){
+      if(!guideClockTimer)guideClockTimer=setInterval(()=>{if(page==="guide"&&!document.hidden)render();},30000);
       $("#epg-day-picker")?.addEventListener("change",e=>{if(e.target.value){epgSelectedDate=e.target.value;render();}});
       $("#epg-day-prev")?.addEventListener("click",()=>{const d=new Date(epgSelectedDate+"T00:00:00");d.setDate(d.getDate()-1);const today=localDateKey(new Date());if(localDateKey(d)>=today){epgSelectedDate=localDateKey(d);render();}});
       $("#epg-day-next")?.addEventListener("click",()=>{const d=new Date(epgSelectedDate+"T00:00:00");d.setDate(d.getDate()+1);epgSelectedDate=localDateKey(d);render();});
