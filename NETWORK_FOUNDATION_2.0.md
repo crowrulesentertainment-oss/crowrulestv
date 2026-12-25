@@ -195,3 +195,13 @@ Implemented as an additive extension to Community Experience 2.1.
 - Streak day boundaries are UTC. Ceremony display uses the season's configured time zone.
 
 - Daily check-in is a once-per-UTC-day action available to active free TV members; the database rejects duplicate check-ins and the member dashboard reports the current streak.
+
+
+## Community Experience 2.4
+
+- CrowPass now has a free rewards catalogue and a points ledger. Achievement awards credit points; redemption requests deduct points at submission, and administrators can approve, decline or fulfill requests. Declined requests automatically receive a points refund.
+- Members can issue printable recognition certificates for earned CrowPass achievements. Each certificate has a unique verification code; the public verification view exposes only the certificate code, member display-name snapshot, achievement name and issue date. Raw certificate records remain private.
+- Active free TV members can give an approved, published creator five appreciation points once per creator per UTC day. Public totals show appreciation points and counts, not member identities.
+- Mission Control can create and publish rewards, review redemptions, see the creator appreciation leaderboard, and add/publish Hall of Fame honorees.
+- The public homepage displays the Hall of Fame and Creator Appreciation modules when published creators or honorees exist.
+- Creator appreciation events, member reward ledger rows, redemptions and certificates have RLS enabled. Privileged RPC implementations live in the non-exposed private schema; public wrappers are security-invoker functions.
