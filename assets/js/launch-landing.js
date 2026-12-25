@@ -4,6 +4,16 @@
   const toggle = document.querySelector(".menu-toggle");
   const nav = document.querySelector("#launch-nav");
   const year = document.querySelector("#current-year");
+  const countdownTarget = new Date("2027-06-01T00:00:00-07:00").getTime();
+  const countdownNodes = { days: document.querySelector("#count-days"), hours: document.querySelector("#count-hours"), minutes: document.querySelector("#count-minutes"), seconds: document.querySelector("#count-seconds") };
+  const updateCountdown = () => {
+    const remaining = Math.max(0, countdownTarget - Date.now());
+    const values = { days: Math.floor(remaining / 86400000), hours: Math.floor(remaining / 3600000) % 24, minutes: Math.floor(remaining / 60000) % 60, seconds: Math.floor(remaining / 1000) % 60 };
+    Object.entries(countdownNodes).forEach(([key, node]) => { if (node) node.textContent = key === "days" ? String(values[key]) : String(values[key]).padStart(2, "0"); });
+    if (remaining === 0) { const label = document.querySelector(".launch-pretitle"); if (label) label.textContent = "THE ESTIMATED LAUNCH DATE HAS ARRIVED"; }
+  };
+  updateCountdown();
+  window.setInterval(updateCountdown, 1000);
   if (year) year.textContent = String(new Date().getFullYear());
   const syncHeader = () => header?.classList.toggle("scrolled", window.scrollY > 28);
   syncHeader();
