@@ -365,3 +365,38 @@ Community Experience 2.8 adds an end-to-end growth and collaboration workflow on
 - `supabase/migrations/20261225070002_crtv_community_experience_2_8_column_scoped_updates.sql`
 
 The database changes were applied and verified. The four client JavaScript files pass syntax checks. The project currently has no creator applications, collaboration requests or shared episode projects, and the ranking RPC currently returns no creator rows because there are no approved, published creator profiles yet. Signed-in browser testing and GitHub Pages deployment verification remain outstanding.
+
+## Community Experience 2.9 — Creator Studio & Network Production Management
+
+Implemented 2026-12-25 for CrowRules TV.
+
+### Database
+- crtv_production_tasks: assigned creator tasks, priorities, statuses, deadlines and completion timestamps.
+- crtv_production_documents: shared scripts, show notes, research, call sheets and release notes; supports document text and external document links.
+- crtv_guest_recording_sessions: guest details, private coordination email/notes, meeting link, recording date and recording status.
+- crtv_episode_submissions: episode submission, review status, reviewer, private review note and publication status.
+- crtv_creator_performance_history: dated snapshots of creator followers, 30-day profile views, episode activity, community activity and ranking score.
+- All five tables have RLS enabled. Project work is limited to project owners and accepted collaborators; administrator access uses trusted app_metadata roles. Guest email and coordination notes are never public.
+- private.crtv_capture_creator_performance() checks network administrator/owner role before recording actual values from crtv_creator_growth_rankings(). Public invoker wrapper is restricted to authenticated callers.
+
+### Creator Studio
+- Membership dashboard workspace for production tasks, shared documents, guest recording coordination and episode submissions.
+- Creator production calendar combines task deadlines, guest recordings and submission dates.
+- Growth History shows recorded creator performance snapshots.
+
+### Mission Control
+- Network Production Control lists episode submissions for review, lets admins set review states and private notes, and displays the network-wide production calendar and guest recording schedule.
+- Capture Creator Growth Snapshot button records current approved-creator ranking aggregates for future comparisons.
+
+### Frontend files
+- assets/js/creator-studio.js
+- assets/js/creator-studio-admin.js
+- assets/css/creator-studio.css
+- membership.html
+- admin/index.html
+
+### Verification and limits
+- Database tables and RLS policies verified; all five new tables report RLS enabled.
+- Both new JavaScript files pass syntax checks.
+- No live signed-in browser end-to-end test or GitHub Pages deployment verification has been performed.
+- Performance history begins accumulating when a network administrator captures snapshots; it is not backfilled with invented historical values.
