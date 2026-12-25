@@ -204,3 +204,21 @@ values
  ('creator-shoutout','Creator Appreciation Spotlight Entry','Submit a creator appreciation note for possible network spotlight consideration.','🎬',75,'recognition','Editorial review required; placement is not guaranteed.',2,true,30),
  ('community-certificate','Digital Recognition Certificate','Request a printable certificate for a community contribution.','🏅',100,'certificate','Certificate issued after review.',3,true,40)
 on conflict(code) do nothing;
+
+-- Explicitly deny direct API access to raw appreciation events; public totals are exposed separately.
+create policy "No direct creator appreciation access" on public.crtv_creator_appreciations for all to anon,authenticated using (false) with check (false);
+
+-- Refund points automatically when an administrator declines a reward request.
+create or replace function private.crtv_refund_declined_crowpass_redemption()
+returns trigger language plpgsql security definer set search_path=''
+as $$
+begin
+ if new.status='declined' and old.status is distinct from 'declined' and new.points_spent>0 then
+  insert into public.crtv_crowpass_ledger(user_id,points_delta,entry_type,source_key,description)
+  values(new.user_id,new.points_spent,'admin_adjustment','refund:'||new.id::text,'Refund for declined CrowPass reward request')
+  on conflict(source_key) do nothing;
+ end if;
+ return new;
+end $$;
+revoke all on function private.crtv_refund_declined_crowpass_redemption() from public,anon,authenticated;
+create trigger crtv_refund_declined_redemption after update of status on public.crtv_crowpass_redemptions for each row execute function private.crtv_refund_declined_crowpass_redemption();
