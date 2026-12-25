@@ -80,39 +80,62 @@
           <label class="check"><input type="checkbox" id="rights" required><span>I own this content or have the necessary rights and permission to authorize CrowRules TV to embed and display this public YouTube playlist. *</span></label>
           <label class="check"><input type="checkbox" id="terms" required><span>I understand that submitting a playlist does not guarantee acceptance, placement, promotion, or compensation. *</span></label>
           <button type="submit">Prepare playlist request ↗</button>
-          <p class="privacy">Your request will be prepared in your email application for review and sending. Nothing is sent automatically.</p>
+          <p class="privacy" id="submit-status" role="status" aria-live="polite">Your request is submitted securely to CrowRules TV for review. Do not submit private or sensitive information.</p>
         </form>
       </section>
     </main>
     <footer><b>CrowRules TV</b> · Creator playlist submissions · Tacoma, Washington</footer>
   </div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1"></script>
+  <script src="./assets/js/supabase-config.js?v=20261224-playlist-submissions-v1"></script>
   <script>
     (() => {
       const form = document.getElementById('playlist-form');
-      form.addEventListener('submit', (event) => {
+      const status = document.getElementById('submit-status');
+      const button = form.querySelector('button[type="submit"]');
+      const validYoutube = (value, isPlaylist) => {
+        try {
+          const url = new URL(value);
+          if (!['youtube.com','www.youtube.com','m.youtube.com'].includes(url.hostname)) return false;
+          return isPlaylist ? url.pathname === '/playlist' && !!url.searchParams.get('list')
+            : /^\\/(?:@[^/]+|channel\\/[A-Za-z0-9_-]+|c\\/[^/]+|user\\/[^/]+)\\/?$/.test(url.pathname);
+        } catch { return false; }
+      };
+      form.addEventListener('submit', async (event) => {
         event.preventDefault();
         if (!form.reportValidity()) return;
         const data = new FormData(form);
-        const subject = 'CrowRules TV Playlist Inclusion Request — ' + data.get('creator');
-        const body = [
-          'CROWRULES TV — YOUTUBE PLAYLIST REQUEST',
-          '',
-          'Creator / channel: ' + data.get('creator'),
-          'Contact email: ' + data.get('email'),
-          'YouTube channel: ' + data.get('channel'),
-          'Playlist: ' + data.get('playlist'),
-          'Category: ' + data.get('category'),
-          '',
-          'About the playlist:',
-          data.get('message') || '(Not provided)',
-          '',
-          'Rights confirmation: Yes',
-          'No-guarantee / no-current-monetization acknowledgement: Yes',
-          '',
-          'I understand there are currently no monetization opportunities, revenue sharing, or payment arrangements. Future opportunities are not promised or guaranteed.'
-        ].join('\n');
-        const mailto = 'mailto:crowrulesentertainment@gmail.com?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
-        window.location.href = mailto;
+        const channel = String(data.get('channel') || '').trim();
+        const playlist = String(data.get('playlist') || '').trim();
+        if (!validYoutube(channel, false)) { status.textContent = 'Please enter a valid YouTube channel URL (such as https://www.youtube.com/@YourChannel).'; return; }
+        if (!validYoutube(playlist, true)) { status.textContent = 'Please enter a YouTube playlist URL containing a playlist ID.'; return; }
+        const cfg = window.CR_SUPABASE_CONFIG || {};
+        const client = window.supabase?.createClient && cfg.url && cfg.anonKey ? window.supabase.createClient(cfg.url, cfg.anonKey) : null;
+        if (!client) { status.textContent = 'The secure submission service is temporarily unavailable. Please try again later.'; return; }
+        button.disabled = true;
+        button.textContent = 'Submitting request…';
+        status.textContent = 'Sending your playlist request securely…';
+        try {
+          const { error } = await client.from('crtv_playlist_submissions').insert({
+            creator_name: String(data.get('creator') || '').trim(),
+            contact_email: String(data.get('email') || '').trim(),
+            youtube_channel_url: channel,
+            playlist_url: playlist,
+            category: String(data.get('category') || 'Other'),
+            description: String(data.get('message') || '').trim(),
+            rights_confirmed: document.getElementById('rights').checked,
+            terms_acknowledged: document.getElementById('terms').checked
+          });
+          if (error) throw error;
+          form.reset();
+          status.textContent = 'Thank you! Your playlist request has been received by CrowRules TV and is awaiting review. There are no monetization or payment opportunities at this time.';
+        } catch (error) {
+          console.error('CrowRules TV playlist submission failed:', error);
+          status.textContent = 'We could not save your request. Please try again later or email crowrulesentertainment@gmail.com.';
+        } finally {
+          button.disabled = false;
+          button.textContent = 'Submit playlist request ↗';
+        }
       });
     })();
   </script>
