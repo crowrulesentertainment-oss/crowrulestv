@@ -55,8 +55,6 @@ if(!client||realtime)return;
 realtime=client.channel("crtv-discovery-engine").on("postgres_changes",{event:"*",schema:"public",table:"crtv_channels"},schedule).subscribe();
 }
 function boot(){client=window.crtvGetSupabaseClient?window.crtvGetSupabaseClient():null;load().finally(connect);setInterval(load,30000);}
-var observer=new MutationObserver(function(){if(root.querySelector(".neo-hero, .pluto-hero")&&!root.querySelector("#crtv-discovery-engine")){lastMarkup="";schedule();}});
-observer.observe(root,{childList:true,subtree:true});
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot,{once:true});else boot();
 window.addEventListener("focus",schedule);document.addEventListener("visibilitychange",function(){if(!document.hidden)schedule();});
 window.addEventListener("crtv:counters-updated",function(event){var detail=event.detail||{};viewRows=new Map(Object.entries(detail.channelViews||{}).map(function(x){return [x[0],Number(x[1])||0];}));viewerRows=new Map(Object.entries(detail.currentViewersByChannel||{}).map(function(x){return [x[0],Number(x[1])||0];}));render();});
