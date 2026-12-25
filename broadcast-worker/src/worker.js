@@ -233,13 +233,15 @@ async function syncChannel(channel) {
     }
     if(action==="retry_primary") {
       existing.nextPrimaryRetryAt=Date.now()+60000;
-      try {
-        await launch(channel,item,false);
+      let primaryError=null;
+      try { await launch(channel,item,false); }
+      catch(error) { primaryError=error; }
+      if(!primaryError) {
         const primary=states.get(channelId);
         if(primary){primary.recoveryAttempt=true;primary.failedItemId=item.id;}
         await record(channelId,{status:"starting",last_error:null},
           {type:"primary_recovery_attempt",severity:"info",message:"Scheduled episode source is being retried after fallback playback.",details:{scheduled_item_id:item.id}});
-      } catch(primaryError) {
+      } else {
         log("warn","primary source recovery attempt failed",{channelId,error:primaryError.message});
         const fallback={id:null,title:channel.name+" · Emergency Fallback",source_type:channel.fallback_source_type,source_id:channel.fallback_source_id};
         await launch(channel,fallback,true);
@@ -264,10 +266,28 @@ async function syncChannel(channel) {
       {type:"fallback_recovery",severity:"warning",message:"Broadcast output process exited; emergency fallback started.",details:{failed_item_id:failedItemId}});
     return;
   }
+  if (existing?.isFallback && !item) {
+    const fallbackAlive=existing.hls?.exitCode===null && existing.rtmp?.exitCode===null;
+    const action=fallbackRecoveryAction({now:Date.now(),fallbackAlive,primaryRetryAt:Number.POSITIVE_INFINITY,fallbackRetryAt:existing.nextFallbackRetryAt||0});
+    if(action==="wait") return;
+    if(action==="restart_fallback") {
+      const fallback={id:null,title:channel.name+" · Network Fallback",source_type:channel.fallback_source_type,source_id:channel.fallback_source_id};
+      await launch(channel,fallback,true);
+      const restarted=states.get(channelId);
+      if(restarted)restarted.nextFallbackRetryAt=Date.now()+30000;
+      await record(channelId,{status:"fallback",last_error:"Network fallback output interrupted; backup source restarted."},
+        {type:"fallback_restarted",severity:"warning",message:"Network fallback output interrupted; backup source restarted."});
+    }
+    return;
+  }
   if (!item) {
     if (channel.fallback_enabled && channel.fallback_source_type && channel.fallback_source_id) {
       const fallback={id:null,title:channel.name+" · Network Fallback",source_type:channel.fallback_source_type,source_id:channel.fallback_source_id};
-      if (!existing?.isFallback || existing.hls?.exitCode!==null || existing.rtmp?.exitCode!==null) await launch(channel,fallback,true);
+      if (!existing?.isFallback || existing.hls?.exitCode!==null || existing.rtmp?.exitCode!==null) {
+        await launch(channel,fallback,true);
+        const gapState=states.get(channelId);
+        if(gapState)gapState.nextFallbackRetryAt=Date.now()+30000;
+      }
       return;
     }
     if (existing) await clearChannel(channelId);
