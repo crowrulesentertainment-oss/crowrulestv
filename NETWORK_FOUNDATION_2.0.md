@@ -58,3 +58,41 @@ The public homepage also includes live discovery modules:
 - **Explore by Genre** builds filter tabs from the active channel catalog in Supabase.
 
 The discovery engine reads active channel records and public aggregate RPCs using the browser's publishable key. It refreshes on focus, visibility changes, channel updates, and a 30-second polling interval. No schema changes were required.
+
+
+## Community Experience 2.0
+
+Implemented as an additive layer on the existing CROW free membership and Network Foundation community tables.
+
+### Member-facing experience
+- Homepage community poll module displays the current published/open poll and its answer options.
+- Voting requires an authenticated free CROW member; signed-out visitors are directed to Membership.
+- One vote per member per poll is enforced by a database unique index.
+- Public poll results are served from `crtv_community_poll_totals`, an aggregate-only table. Individual vote rows and voter identities are not exposed to anonymous visitors.
+- Live results can be hidden until a poll closes using `show_results_before_close`.
+- Membership dashboard displays a member's earned CrowPass badges and points.
+- The first successful poll vote automatically awards the Community Voice achievement.
+- CrowPass is a free recognition system, not a paid tier or purchasable points system.
+
+### Mission Control
+- Community & CrowPass Manager is available in the existing administrator dashboard.
+- Create and publish polls with 2–12 unique options, start/end times, and optional live results.
+- Open or close voting and delete polls.
+- Grant any active CrowPass achievement to a member using their Supabase Auth user UUID.
+- Achievement catalogue includes First Look, Channel Explorer, Community Voice, Founding CROW, Raven Regular and Network Neighbor.
+
+### Security / database
+- Existing poll, option, vote, achievement and member-award tables are reused.
+- `crtv_community_poll_totals` stores only poll/option totals; RLS permits reads only for published open polls with live results enabled, or closed polls.
+- Vote table is not readable by anonymous visitors. The one-vote unique index prevents repeat ballots.
+- The totals and first-vote award triggers use narrowly-scoped SECURITY DEFINER functions with fixed empty search paths and revoked direct execution from public/client roles; callers cannot invoke these functions as RPCs.
+- Public visitors can read only active achievement definitions. Member awards remain private to the member and network administrators.
+- Admin writes continue to require trusted `app_metadata.role` values `network_admin` or `network_owner`.
+- No service-role key is added to browser code.
+
+### Files
+- `assets/js/community-experience.js`
+- `assets/js/community-admin.js`
+- `supabase/migrations/20261224_crtv_community_experience_2_0.sql`
+
+The migration was applied to the CrowRules TV Supabase project. Database checks confirmed the aggregate table, one-vote index, totals trigger and six active starter achievements. The public/member/admin browser flows have been committed but still require a signed-in browser walkthrough with a test member and network administrator.
