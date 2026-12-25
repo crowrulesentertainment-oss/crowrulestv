@@ -136,3 +136,27 @@ with check ((select auth.jwt() -> 'app_metadata' ->> 'role') in ('network_admin'
 alter table public.crtv_channels add column if not exists youtube_channel_url text;
 alter table public.crtv_channel_playlists add column if not exists youtube_channel_url text;
 alter table public.crtv_programs add column if not exists youtube_channel_url text;
+
+
+-- Central registry of originating YouTube accounts for CrowRules TV.
+create table if not exists public.crtv_youtube_accounts (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (length(trim(name)) between 1 and 100),
+  channel_url text not null unique check (channel_url ~* '^https://(www\.)?youtube\.com/(@[^/[:space:]]+|channel/[A-Za-z0-9_-]+|c/[^/[:space:]]+|user/[^/[:space:]]+)/?$'),
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.crtv_youtube_accounts enable row level security;
+revoke all on table public.crtv_youtube_accounts from anon, authenticated;
+grant select on table public.crtv_youtube_accounts to anon, authenticated;
+grant insert, update, delete on table public.crtv_youtube_accounts to authenticated;
+drop policy if exists "Public can view active originating YouTube accounts" on public.crtv_youtube_accounts;
+create policy "Public can view active originating YouTube accounts"
+on public.crtv_youtube_accounts for select to anon, authenticated
+using (is_active = true);
+drop policy if exists "Network admins manage originating YouTube accounts" on public.crtv_youtube_accounts;
+create policy "Network admins manage originating YouTube accounts"
+on public.crtv_youtube_accounts for all to authenticated
+using ((select auth.jwt() -> 'app_metadata' ->> 'role') in ('network_admin','network_owner'))
+with check ((select auth.jwt() -> 'app_metadata' ->> 'role') in ('network_admin','network_owner'));
