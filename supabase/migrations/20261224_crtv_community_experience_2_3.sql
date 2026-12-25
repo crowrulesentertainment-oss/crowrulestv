@@ -115,3 +115,75 @@ begin
 end $$;
 revoke all on function public.crtv_get_my_referral_stats() from public,anon;
 grant execute on function public.crtv_get_my_referral_stats() to authenticated;
+
+-- Harden privileged routines: keep SECURITY DEFINER code in the non-exposed private schema.
+grant usage on schema private to authenticated;
+create or replace function private.crtv_record_member_activity_streak()
+returns trigger language plpgsql security definer set search_path=''
+as $$
+declare v_user uuid; v_day date; v_current integer; v_badge text; v_name text; v_desc text; v_points integer;
+begin
+ v_user:=new.user_id;
+ if tg_table_name='crtv_member_channel_visits' then v_day:=(new.visited_at at time zone 'UTC')::date;
+ else v_day:=(new.created_at at time zone 'UTC')::date; end if;
+ insert into public.crtv_member_streaks(user_id,current_streak,longest_streak,last_activity_date) values(v_user,1,1,v_day)
+ on conflict(user_id) do update set
+ current_streak=case when public.crtv_member_streaks.last_activity_date=v_day then public.crtv_member_streaks.current_streak when public.crtv_member_streaks.last_activity_date=v_day-1 then public.crtv_member_streaks.current_streak+1 else 1 end,
+ longest_streak=greatest(public.crtv_member_streaks.longest_streak,case when public.crtv_member_streaks.last_activity_date=v_day then public.crtv_member_streaks.current_streak when public.crtv_member_streaks.last_activity_date=v_day-1 then public.crtv_member_streaks.current_streak+1 else 1 end),
+ last_activity_date=greatest(public.crtv_member_streaks.last_activity_date,v_day),updated_at=now();
+ select current_streak into v_current from public.crtv_member_streaks where user_id=v_user;
+ if v_current>=30 then v_badge:='streak-30';v_name:='CrowPass 30-Day Streak';v_desc:='Showed up for the CrowRules TV community across 30 consecutive days.';v_points:=250;
+ elsif v_current>=7 then v_badge:='streak-7';v_name:='CrowPass 7-Day Streak';v_desc:='Showed up for the CrowRules TV community across 7 consecutive days.';v_points:=100;
+ elsif v_current>=3 then v_badge:='streak-3';v_name:='CrowPass 3-Day Streak';v_desc:='Showed up for the CrowRules TV community across 3 consecutive days.';v_points:=40;
+ else return new; end if;
+ insert into public.crtv_crowpass_achievements(code,name,description,icon,points,criteria,is_active) values(v_badge,v_name,v_desc,'🔥',v_points,jsonb_build_object('streak_days',case when v_badge='streak-30' then 30 when v_badge='streak-7' then 7 else 3 end),true) on conflict(code) do nothing;
+ insert into public.crtv_member_achievements(user_id,achievement_id,note) select v_user,a.id,'Automatically awarded for a consecutive-day CrowPass streak.' from public.crtv_crowpass_achievements a where a.code=v_badge on conflict(user_id,achievement_id) do nothing;
+ return new;
+end $$;
+revoke all on function private.crtv_record_member_activity_streak() from public,anon,authenticated;
+drop trigger if exists crtv_streak_on_channel_visit on public.crtv_member_channel_visits;
+create trigger crtv_streak_on_channel_visit after insert on public.crtv_member_channel_visits for each row execute function private.crtv_record_member_activity_streak();
+drop trigger if exists crtv_streak_on_poll_vote on public.crtv_community_poll_votes;
+create trigger crtv_streak_on_poll_vote after insert on public.crtv_community_poll_votes for each row execute function private.crtv_record_member_activity_streak();
+
+create or replace function private.crtv_claim_member_referral_impl(p_code text)
+returns jsonb language plpgsql security definer set search_path=''
+as $$
+declare v_user uuid:=auth.uid(); v_referrer uuid; v_code text:=upper(trim(p_code)); v_active boolean; v_achievement uuid;
+begin
+ if v_user is null then raise exception 'Sign in to claim a referral.'; end if;
+ if v_code !~ '^[A-Z0-9]{8}$' then raise exception 'Enter a valid 8-character referral code.'; end if;
+ select exists(select 1 from public.membership_subscriptions s where s.user_id=v_user and s.site_key='tv' and s.status in ('active','trialing')) into v_active;
+ if not v_active then raise exception 'An active free CrowRules TV membership is required to claim a referral.'; end if;
+ select user_id into v_referrer from public.crtv_member_referral_codes where referral_code=v_code;
+ if v_referrer is null then raise exception 'That referral code was not found.'; end if;
+ if v_referrer=v_user then raise exception 'You cannot use your own referral code.'; end if;
+ if exists(select 1 from public.crtv_member_referrals where referred_user_id=v_user) then raise exception 'A referral code has already been claimed for this account.'; end if;
+ insert into public.crtv_member_referrals(referrer_id,referred_user_id,referral_code) values(v_referrer,v_user,v_code);
+ insert into public.crtv_crowpass_achievements(code,name,description,icon,points,criteria,is_active) values('community-referral','Community Builder','Helped welcome a new active member to CrowRules TV.','🤝',100,'{"referral":"qualified"}'::jsonb,true) on conflict(code) do nothing;
+ select id into v_achievement from public.crtv_crowpass_achievements where code='community-referral';
+ insert into public.crtv_member_achievements(user_id,achievement_id,note) values(v_referrer,v_achievement,'Qualified community referral.') on conflict(user_id,achievement_id) do nothing;
+ return jsonb_build_object('success',true,'message','Referral accepted. The inviting member has been recognized.');
+end $$;
+revoke all on function private.crtv_claim_member_referral_impl(text) from public,anon;
+grant execute on function private.crtv_claim_member_referral_impl(text) to authenticated;
+create or replace function public.crtv_claim_member_referral(p_code text) returns jsonb language sql security invoker set search_path='' as $$ select private.crtv_claim_member_referral_impl(p_code); $$;
+revoke all on function public.crtv_claim_member_referral(text) from public,anon;
+grant execute on function public.crtv_claim_member_referral(text) to authenticated;
+
+create or replace function private.crtv_get_my_referral_stats_impl()
+returns jsonb language plpgsql security definer set search_path=''
+as $$
+declare v_user uuid:=auth.uid(); v_code text; v_count integer;
+begin
+ if v_user is null then raise exception 'Sign in required.'; end if;
+ insert into public.crtv_member_referral_codes(user_id,referral_code) values(v_user,upper(substr(md5(random()::text||clock_timestamp()::text),1,8))) on conflict(user_id) do nothing;
+ select referral_code into v_code from public.crtv_member_referral_codes where user_id=v_user;
+ select count(*) into v_count from public.crtv_member_referrals where referrer_id=v_user;
+ return jsonb_build_object('code',v_code,'qualified_referrals',v_count,'share_url','https://crowrulesentertainment-oss.github.io/crowrulestv/membership.html?ref='||v_code);
+end $$;
+revoke all on function private.crtv_get_my_referral_stats_impl() from public,anon;
+grant execute on function private.crtv_get_my_referral_stats_impl() to authenticated;
+create or replace function public.crtv_get_my_referral_stats() returns jsonb language sql security invoker set search_path='' as $$ select private.crtv_get_my_referral_stats_impl(); $$;
+revoke all on function public.crtv_get_my_referral_stats() from public,anon;
+grant execute on function public.crtv_get_my_referral_stats() to authenticated;
