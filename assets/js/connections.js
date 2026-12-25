@@ -25,9 +25,9 @@ async function memberPanel(){
 async function homeFeed(){
  if(document.body.dataset.page!=="home"||document.getElementById("crtv-creator-updates"))return;
  const root=document.getElementById("app"),hero=root?.querySelector(".pluto-hero");if(!hero)return;
- const {data,error}=await getUpdates(null,8);if(error||!data.length)return;
+ const {data,error}=await getUpdates(null,8);if(error)return;
  const section=document.createElement("section");section.id="crtv-creator-updates";section.className="crtv-social-panel crtv-home-creator-updates";
- section.innerHTML='<div class="crtv-social-kicker">FROM THE CREATORS</div><h2>Creator Updates</h2><p>News and announcements from creators across the CrowRules TV network.</p><div class="crtv-creator-updates-grid">'+data.map(updateCard).join('')+'</div><a class="crtv-community-cta" href="membership.html">FOLLOW CREATORS WITH A FREE MEMBERSHIP</a>';
+ section.innerHTML='<div class="crtv-social-kicker">FROM THE CREATORS</div><h2>Creator Updates</h2><p>News and announcements from creators across the CrowRules TV network.</p><div class="crtv-creator-updates-grid">'+(data.length?data.map(updateCard).join(''):'<p class="crtv-connections-empty">Creator announcements will appear here as creators publish updates.</p>')+'</div><a class="crtv-community-cta" href="creators.html">BROWSE ALL CREATORS</a> <a class="crtv-community-cta" href="membership.html">FOLLOW CREATORS WITH A FREE MEMBERSHIP</a>';
  const after=document.getElementById("crtv-member-showcase")||document.getElementById("crtv-creator-appreciation")||hero;after.insertAdjacentElement("afterend",section);
 }
 function boot(){if(document.body.dataset.page==="membership"){const host=document.getElementById("membership-app");if(host){const obs=new MutationObserver(()=>memberPanel().catch(console.warn));obs.observe(host,{childList:true,subtree:true});memberPanel().catch(console.warn);}}if(document.body.dataset.page==="home"){const root=document.getElementById("app");if(root){const obs=new MutationObserver(()=>homeFeed().catch(console.warn));obs.observe(root,{childList:true,subtree:true});homeFeed().catch(console.warn);}}}
