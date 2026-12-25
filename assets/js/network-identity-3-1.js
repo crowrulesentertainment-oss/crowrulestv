@@ -72,7 +72,7 @@
     addSoundControl(overlay);
     if(options.transition) playSignature(channel.id);
     let finished=false;
-    const finish=()=>{if(finished)return;finished=true;overlay.classList.add("is-closing");window.setTimeout(()=>overlay.remove(),650);};
+    const finish=()=>{if(finished)return;finished=true;overlay.classList.add("is-closing");if(soundButton)document.body.appendChild(soundButton);window.setTimeout(()=>overlay.remove(),650);};
     overlay.querySelector(".crtv-opening-skip").addEventListener("click",finish);
     const reduced=window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     window.setTimeout(finish,reduced?900:3900);
