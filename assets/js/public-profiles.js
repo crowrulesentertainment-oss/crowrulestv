@@ -159,9 +159,12 @@
     const {data:p,error}=await client.from("tv_public_member_profiles").select("id,display_name,username,bio,avatar_url,favorite_show,location,website,social_links,cover_url,created_at").eq("username",username).maybeSingle();
     if(error)throw error;
     if(!p){host.innerHTML='<section class="member-panel"><h1>Profile unavailable</h1><p>This member has not published a public profile, or the link may be incorrect.</p><a href="members.html">Browse public members</a></section>';return;}
-    const {data:crowpass}=await client.from("tv_public_member_crowpass").select("crowpass_points,badges").eq("username",username).maybeSingle();
+    const [{data:crowpass},{data:levelInfo}]=await Promise.all([
+      client.from("tv_public_member_crowpass").select("crowpass_points,badges").eq("username",username).maybeSingle(),
+      client.from("crtv_crowpass_public_leaderboard").select("level_name").eq("username",username).maybeSingle()
+    ]);
     const publicBadges=Array.isArray(crowpass?.badges)?crowpass.badges:[];
-    const crowpassPanel='<section class="profile-info-panel"><h2>CROWPASS RECOGNITION</h2><div class="public-profile-links"><strong>'+Number(crowpass?.crowpass_points||0)+' POINTS</strong></div>'+(publicBadges.length?'<div class="public-profile-links">'+publicBadges.map(b=>'<span class="member-social-link">'+esc(b.icon||"🪶")+' '+esc(b.name)+'</span>').join("")+'</div>':'<p class="profile-muted">No CrowPass achievements displayed yet.</p>')+'</section>';
+    const crowpassPanel='<section class="profile-info-panel"><h2>CROWPASS RECOGNITION</h2><div class="public-profile-links"><strong>'+Number(crowpass?.crowpass_points||0)+' POINTS · '+esc(levelInfo?.level_name||"Hatchling")+'</strong></div>'+(publicBadges.length?'<div class="public-profile-links">'+publicBadges.map(b=>'<span class="member-social-link">'+esc(b.icon||"🪶")+' '+esc(b.name)+'</span>').join("")+'</div>':'<p class="profile-muted">No CrowPass achievements displayed yet.</p>')+'</section>';
     const website=safeUrl(p.website);
     const cover=safeUrl(p.cover_url);
     const joined=p.created_at?new Date(p.created_at).toLocaleDateString(undefined,{month:"long",year:"numeric"}):"";
