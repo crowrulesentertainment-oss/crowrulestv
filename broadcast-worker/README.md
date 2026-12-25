@@ -1,4 +1,4 @@
-# CrowRules TV 3.0 Broadcast Worker
+# CrowRules TV 3.4 Broadcast Worker
 
 This is the private, always-on playout worker. It is not deployed to GitHub Pages and must never run in the browser.
 
@@ -13,7 +13,11 @@ This is the private, always-on playout worker. It is not deployed to GitHub Page
 - Applies per-channel exponential retry backoff after sync/launch failures (10 seconds increasing to a five-minute cap) so a broken channel does not trigger a tight restart loop. FFmpeg spawn errors are logged with output identity.
 - Mission Control shows the latest network event timeline and the latest 24-hour preflight findings.
 - Verifies the public R2 HLS manifest and a referenced segment before marking the website output healthy. The YouTube indicator confirms the FFmpeg RTMP process is running, not YouTube Studio's viewer-facing live status. Direct-media files loop during their scheduled window; live-input feeds are not looped.
-- Uses a configured fallback source when no schedule item is active and fallback is enabled; if a scheduled source fails during launch, attempts the channel fallback and records a recovery event.
+- Uses the private `crtv_channel_fallbacks` table for configured backup sources when a schedule gap exists or a scheduled source fails.
+- When a scheduled episode fails, switches to the configured fallback, retries the original scheduled source every 60 seconds, and returns to primary programming after both FFmpeg outputs start. If fallback output exits, it is restarted with a 30-second backoff.
+- Records fallback start/restart, primary recovery attempt, and primary recovery failure events in `crtv_broadcast_events`.
+- Waits for both FFmpeg processes to emit their `spawn` event before recording a launch as started; immediate spawn failures are handled without waiting for the next schedule poll.
+- Primary recovery confirms process startup and then continues the existing public R2 HLS manifest/segment probes. It does not claim YouTube Studio ingest acceptance.
 - Runs a 24-hour schedule preflight every five minutes, checking source types/HTTPS URLs, schedule overlaps, YouTube key configuration, and fallback readiness. Changes in findings are written to the broadcast event log.
 - Reports YouTube process state separately from HLS process, R2 manifest, and R2 segment reachability. A running RTMP process is not proof that YouTube has accepted the stream.
 - Direct-media assets loop for the duration of their scheduled window; live-input feeds are passed through without file looping.
@@ -80,4 +84,4 @@ The repository's root `render.yaml` defines a Render Background Worker. Review t
 
 ## Important production hardening
 
-This is the first operational engine foundation, not a guarantee of broadcast availability. Before public 24/7 operation, add stream-level probes against YouTube ingest and the public HLS URL, restart/backoff supervision, schedule preflight validation, R2 stale-object cleanup, multi-worker leader election, and a viewer player that consumes the HLS manifest. Use one worker instance until distributed leader election is implemented.
+This is an operational continuity foundation, not a guarantee of broadcast availability. YouTube RTMP process state does not prove YouTube accepted the stream. The worker verifies its own output processes and public R2 HLS manifest/segment, but YouTube-side ingest acceptance remains unverified. R2 stale-object cleanup, multi-worker leader election, and end-to-end production stream testing are still required before claiming fully autonomous 24/7 service. Use one worker instance until distributed leader election is implemented.
