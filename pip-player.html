@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="origin">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="theme-color" content="#080a0d">
 <title>CrowRules TV · Mini-player</title>
 <style>
@@ -15,7 +15,7 @@ body{display:flex;flex-direction:column}.bar{height:34px;flex:0 0 34px;display:f
 </head>
 <body>
 <div class="bar"><span class="brand">CROWRULES TV</span><span class="title" id="program-title">NOW PLAYING</span></div>
-<div class="player"><iframe id="mini-player" title="CrowRules TV mini-player" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" referrerpolicy="origin" allowfullscreen></iframe></div>
+<div class="player"><iframe id="mini-player" title="CrowRules TV mini-player" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
 <script>
 (()=>{const p=new URLSearchParams(location.search),id=p.get("video"),start=Math.max(0,Number(p.get("start")||0)),title=p.get("title")||"Now Playing";document.title=title+" · CrowRules TV";document.getElementById("program-title").textContent=title;const f=document.getElementById("mini-player");if(!id){document.getElementById("program-title").textContent="VIDEO UNAVAILABLE";return;}const u=new URL("https://www.youtube.com/embed/"+encodeURIComponent(id));u.searchParams.set("autoplay","1");u.searchParams.set("start",String(start));u.searchParams.set("enablejsapi","1");u.searchParams.set("playsinline","1");u.searchParams.set("rel","0");u.searchParams.set("origin",location.origin);f.src=u.href;})();
 const loadApi=()=>new Promise(resolve=>{if(window.YT?.Player)return resolve();const prior=window.onYouTubeIframeAPIReady;window.onYouTubeIframeAPIReady=()=>{prior?.();resolve();};const s=document.createElement("script");s.src="https://www.youtube.com/iframe_api";s.async=true;document.head.append(s);});loadApi().then(()=>{let player;player=new YT.Player(document.getElementById("mini-player"),{events:{onReady:()=>{setInterval(()=>{try{parent.postMessage({type:"crtv-pip-time",position:player.getCurrentTime()||0},"*");}catch{}},1500);},onError:e=>{document.getElementById("program-title").textContent="YOUTUBE PLAYER ERROR "+e.data;}}});}).catch(()=>{});</script>
