@@ -266,7 +266,7 @@ async function syncChannel(channel) {
       {type:"fallback_recovery",severity:"warning",message:"Broadcast output process exited; emergency fallback started.",details:{failed_item_id:failedItemId}});
     return;
   }
-  if (existing?.isFallback && !item) {
+  if (existing?.isFallback && !item && channel.fallback_enabled && channel.fallback_source_type && channel.fallback_source_id) {
     const fallbackAlive=existing.hls?.exitCode===null && existing.rtmp?.exitCode===null;
     const action=fallbackRecoveryAction({now:Date.now(),fallbackAlive,primaryRetryAt:Number.POSITIVE_INFINITY,fallbackRetryAt:existing.nextFallbackRetryAt||0});
     if(action==="wait") return;
