@@ -236,7 +236,7 @@
         const finish=ids=>{if(finished)return;finished=true;if(timer)clearTimeout(timer);try{player?.destroy();}catch{}mount.remove();resolve(ids||[]);};
         timer=setTimeout(()=>finish([]),20000);
         try{player=new YT.Player(mount,{width:2,height:2,playerVars:{playsinline:1},events:{
-          onReady:()=>{try{player.loadPlaylist({list:playlist.id,listType:"playlist",index:0});}catch(error){finish([]);return;}const poll=()=>{const ids=player?.getPlaylist?.()||[];if(ids.length){finish(ids);return;}if(++attempts>=35){finish([]);return;}setTimeout(poll,400);};poll();},
+          onReady:()=>{try{player.cuePlaylist({list:playlist.id,listType:"playlist",index:0});}catch(error){finish([]);return;}const poll=()=>{const ids=player?.getPlaylist?.()||[];if(ids.length){finish(ids);return;}if(++attempts>=35){finish([]);return;}setTimeout(poll,400);};poll();},
           onError:event=>{console.warn("CrowRules TV could not read playlist",playlist.title,event.data);finish([]);}
         }});}catch(error){finish([]);}
       });
