@@ -441,3 +441,8 @@ Implemented 2026-12-25.
 - RLS verified on all five new tables; no security-advisor findings reference the new 3.0 tables or handoff RPC.
 - No live signed-in browser end-to-end test or GitHub Pages deployment verification has been performed.
 - Revenue reporting contains contribution units and allocation percentages only; no payouts or monetary amounts are processed.
+
+### 3.0 operational safeguards
+- Production team capabilities are enforced in RLS, not merely displayed: task management, document editing, guest coordination and episode submission require the corresponding active team assignment permission. Project owners and network administrators retain their management access.
+- Episode handoff rejects duplicate active/completed handoffs for the same submission and prevents overlapping published programs on the selected channel.
+- Existing TV Guide RLS policies are reused rather than maintaining duplicate public/admin policies.
