@@ -105,6 +105,23 @@ function renderCrowPass(){
  }).catch(function(e){crowpassBusy=false;console.warn("[CrowRules TV] CrowPass render failed:",e);});
 }
 
+
+async function loadAwardResults(){
+ if(document.body.dataset.page!=="home"||document.getElementById("crtv-award-results"))return;
+ var db=safeClient(),root=document.getElementById("app"),hero=root&&root.querySelector(".pluto-hero");if(!db||!hero)return;
+ var seasons=await db.from("crtv_award_seasons").select("id,title,description,status").in("status",["voting_closed","archived"]).order("created_at",{ascending:false}).limit(1);
+ if(seasons.error||!seasons.data||!seasons.data.length)return;
+ var season=seasons.data[0],[cats,nominees,results]=await Promise.all([
+  db.from("crtv_award_categories").select("id,name,display_order").eq("season_id",season.id).order("display_order"),
+  db.from("crtv_award_nominees").select("id,category_id,nominee_name").eq("season_id",season.id).eq("is_published",true),
+  db.from("crtv_public_award_results").select("category_id,nominee_id,vote_count").eq("season_id",season.id)
+ ]);
+ if(cats.error||nominees.error||results.error)return;
+ var mount=document.createElement("section");mount.id="crtv-award-results";mount.className="crtv-community";
+ var after=document.getElementById("crtv-award-voting")||document.getElementById("crtv-community-pulse")||hero;after.insertAdjacentElement("afterend",mount);
+ mount.innerHTML='<article class="crtv-community-card"><div class="crtv-community-kicker">COMMUNITY AWARDS · RESULTS</div><h2>'+esc(season.title)+'</h2><p>Thank you to everyone who took part. These results show category vote totals after voting closed.</p><div class="crtv-crowpass-grid">'+cats.data.map(function(cat){var rows=results.data.filter(function(r){return r.category_id===cat.id;}).sort(function(a,b){return Number(b.vote_count)-Number(a.vote_count);}),top=rows.length?Number(rows[0].vote_count):0,winners=rows.filter(function(r){return Number(r.vote_count)===top&&top>0;});return '<article class="crtv-crowpass-badge"><b>🏆 '+esc(cat.name)+'</b>'+(winners.length?winners.map(function(w){var n=nominees.data.find(function(x){return x.id===w.nominee_id;});return '<small>'+esc(n?n.nominee_name:"Nominee")+' · '+Number(w.vote_count)+' votes</small>';}).join(""):'<small>No votes recorded for this category.</small>')+'</article>';}).join("")+'</div></article>';
+}
+
 async function loadAwardVoting(){
  if(document.body.dataset.page!=="home"||document.getElementById("crtv-award-voting"))return;
  var db=safeClient(),root=document.getElementById("app"),hero=root&&root.querySelector(".pluto-hero");if(!db||!hero)return;
@@ -136,7 +153,7 @@ async function renderCrowPassChallenges(dashboard,db,user){
 
 function boot(){
  style();
- if(document.body.dataset.page==="home"){loadHomePoll();loadCommunityPulse();loadAwardVoting();homeTimer=setInterval(function(){loadHomePoll();loadCommunityPulse();loadAwardVoting();},30000);var homeRoot=document.getElementById("app");if(homeRoot){var homeObserver=new MutationObserver(function(){if(homeRoot.querySelector(".pluto-hero")){if(!document.getElementById("crtv-community-poll"))loadHomePoll();if(!document.getElementById("crtv-community-pulse"))loadCommunityPulse();if(!document.getElementById("crtv-award-voting"))loadAwardVoting();}});homeObserver.observe(homeRoot,{childList:true,subtree:true});}}
+ if(document.body.dataset.page==="home"){loadHomePoll();loadCommunityPulse();loadAwardVoting();loadAwardResults();homeTimer=setInterval(function(){loadHomePoll();loadCommunityPulse();loadAwardVoting();loadAwardResults();},30000);var homeRoot=document.getElementById("app");if(homeRoot){var homeObserver=new MutationObserver(function(){if(homeRoot.querySelector(".pluto-hero")){if(!document.getElementById("crtv-community-poll"))loadHomePoll();if(!document.getElementById("crtv-community-pulse"))loadCommunityPulse();if(!document.getElementById("crtv-award-voting"))loadAwardVoting();if(!document.getElementById("crtv-award-results"))loadAwardResults();}});homeObserver.observe(homeRoot,{childList:true,subtree:true});}}
  if(document.body.dataset.page==="channel")recordChannelVisit();
  if(document.body.dataset.page==="membership"){
   var observer=new MutationObserver(function(){renderCrowPass();});
