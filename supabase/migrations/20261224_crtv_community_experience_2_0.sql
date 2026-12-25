@@ -147,3 +147,25 @@ left join lateral (
 where p.is_public=true and nullif(trim(p.username),'') is not null;
 revoke all on public.tv_public_member_crowpass from public,anon,authenticated;
 grant select on public.tv_public_member_crowpass to anon,authenticated;
+
+-- Scheduled polls become visible and voteable automatically inside their date window.
+drop policy if exists "Members submit own votes in open polls" on public.crtv_community_poll_votes;
+drop policy if exists "Members submit own votes during active window" on public.crtv_community_poll_votes;
+create policy "Members submit own votes during active window"
+on public.crtv_community_poll_votes for insert to authenticated
+with check (
+ user_id=(select auth.uid()) and exists (
+  select 1 from public.crtv_community_polls p
+  where p.id=crtv_community_poll_votes.poll_id and p.is_published=true
+   and p.status in ('scheduled','open') and p.starts_at<=now() and p.ends_at>now()
+ )
+);
+drop policy if exists "Public reads visible poll totals" on public.crtv_community_poll_totals;
+create policy "Public reads visible poll totals"
+on public.crtv_community_poll_totals for select to anon,authenticated
+using (exists (
+ select 1 from public.crtv_community_polls p
+ where p.id=crtv_community_poll_totals.poll_id and p.is_published=true
+  and p.status in ('scheduled','open','closed')
+  and (p.status='closed' or (p.show_results_before_close=true and p.starts_at<=now() and p.ends_at>now()))
+));
