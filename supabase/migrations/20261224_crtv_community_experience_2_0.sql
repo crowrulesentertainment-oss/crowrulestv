@@ -106,3 +106,44 @@ begin
  end if;
 end $$;
 commit;
+-- Award First Look when a free membership profile is first created.
+create or replace function public.crtv_award_first_look()
+returns trigger language plpgsql security definer set search_path=''
+as $$
+declare v_achievement_id uuid;
+begin
+ select id into v_achievement_id from public.crtv_crowpass_achievements
+ where code='first-look' and is_active=true limit 1;
+ if v_achievement_id is not null then
+  insert into public.crtv_member_achievements(user_id,achievement_id,note)
+  values(new.id,v_achievement_id,'Automatically awarded when the free CROW membership profile was created.')
+  on conflict(user_id,achievement_id) do nothing;
+ end if;
+ return new;
+end; $$;
+revoke all on function public.crtv_award_first_look() from public,anon,authenticated;
+grant execute on function public.crtv_award_first_look() to service_role;
+drop trigger if exists crtv_first_look_award_trigger on public.membership_profiles;
+create trigger crtv_first_look_award_trigger after insert on public.membership_profiles
+for each row execute function public.crtv_award_first_look();
+
+-- Public badge summary only for members who explicitly publish their profile.
+-- The view returns aggregate points and badge metadata, never vote rows or private profiles.
+create or replace view public.tv_public_member_crowpass as
+select p.id,p.username,p.display_name,
+ coalesce(b.crowpass_points,0)::bigint as crowpass_points,
+ coalesce(b.badges,'[]'::jsonb) as badges
+from public.membership_profiles p
+join public.membership_subscriptions s on s.user_id=p.id
+ and s.site_key='tv' and s.status in ('active','trialing')
+left join lateral (
+ select sum(a.points)::bigint as crowpass_points,
+  jsonb_agg(jsonb_build_object('code',a.code,'name',a.name,'description',a.description,'icon',a.icon,'points',a.points,'awarded_at',ma.awarded_at)
+   order by ma.awarded_at desc) as badges
+ from public.crtv_member_achievements ma
+ join public.crtv_crowpass_achievements a on a.id=ma.achievement_id and a.is_active=true
+ where ma.user_id=p.id
+) b on true
+where p.is_public=true and nullif(trim(p.username),'') is not null;
+revoke all on public.tv_public_member_crowpass from public,anon,authenticated;
+grant select on public.tv_public_member_crowpass to anon,authenticated;
