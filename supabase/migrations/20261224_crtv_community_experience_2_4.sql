@@ -45,7 +45,9 @@ alter table public.crtv_member_certificates enable row level security;
 revoke all on public.crtv_member_certificates from anon,authenticated;
 grant select on public.crtv_member_certificates to authenticated;
 create policy "Members read own certificates" on public.crtv_member_certificates for select to authenticated using ((select auth.uid())=user_id);
-create view public.crtv_public_certificate_verifications with (security_invoker=false) as
+create policy "Public certificate verification" on public.crtv_member_certificates for select to anon using (true);
+grant select(certificate_code,display_name_snapshot,achievement_name_snapshot,issued_at) on public.crtv_member_certificates to anon;
+create view public.crtv_public_certificate_verifications with (security_invoker=true) as
 select certificate_code,display_name_snapshot,achievement_name_snapshot,issued_at from public.crtv_member_certificates;
 revoke all on public.crtv_public_certificate_verifications from public;
 grant select on public.crtv_public_certificate_verifications to anon,authenticated;
