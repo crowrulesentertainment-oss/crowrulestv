@@ -205,3 +205,32 @@ Implemented as an additive extension to Community Experience 2.1.
 - Mission Control can create and publish rewards, review redemptions, see the creator appreciation leaderboard, and add/publish Hall of Fame honorees.
 - The public homepage displays the Hall of Fame and Creator Appreciation modules when published creators or honorees exist.
 - Creator appreciation events, member reward ledger rows, redemptions and certificates have RLS enabled. Privileged RPC implementations live in the non-exposed private schema; public wrappers are security-invoker functions.
+
+
+## Community Experience 2.5 — CrowPass Social Identity
+
+Community Experience 2.5 adds member-controlled social identity, collectible digital cards, creator supporter clubs and an opt-in public member showcase.
+
+### Member experience
+- Members can add a 120-character profile headline, choose Raven Black / Crimson / Gold / Pacific Northwest identity themes, and opt into or out of the CrowPass showcase.
+- Members can feature one CrowPass achievement they have actually earned. The database RPC validates ownership before saving the featured badge.
+- Collectible digital cards are awarded automatically when matching CrowPass achievements are earned. Starter card designs include First Look, Channel Explorer, Community Voice, Founding Crow, Raven Regular and Network Neighbor. Unowned cards are displayed as locked in the member dashboard.
+- Members with an active free CrowRules TV membership can join or leave published creator supporter clubs. Joining does not create a paid tier, payment, or creator subscription.
+- Approved and published creator profiles receive a free supporter club automatically; new creator approvals seed a club through a database trigger.
+- Public member profiles can show the member's identity theme, headline, collected cards and joined clubs, subject to public profile visibility and active TV membership.
+- Homepage Member Showcase includes only members who have opted in to showcase and have a public profile and active CrowRules TV membership.
+
+### Database and privacy
+- Added `crtv_member_social_identity`, `crtv_crowpass_card_catalog`, `crtv_member_collectible_cards`, `crtv_creator_supporter_clubs`, and `crtv_creator_club_members`.
+- RLS is enabled on all five tables. Client grants are limited to the operations required by the UI.
+- Members can only edit their own identity, collect cards from the published catalogue, and join/leave clubs as themselves. Network admins manage club definitions using trusted `app_metadata.role` values.
+- Public card and club membership visibility is limited to active members whose profile is public. Private identities remain visible only to their owner.
+- Collectible-card awarding uses a narrowly scoped trigger with a fixed empty search path and revoked direct execution.
+- No service-role key is used in browser code.
+
+### Files
+- `assets/js/social-identity.js`
+- `assets/css/discovery-experience.css`
+- `supabase/migrations/20261224_crtv_community_experience_2_5.sql`
+
+The database objects and starter catalogue were applied and verified. Frontend JavaScript syntax and signed-in browser flows still require final validation with a test member and network administrator.
