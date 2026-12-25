@@ -112,9 +112,11 @@ grant execute on function public.crtv_join_creator_supporter_club(uuid) to authe
 create or replace function public.crtv_seed_creator_supporter_club() returns trigger language plpgsql security definer set search_path='' as $$
 begin
  if new.approval_status='approved' and new.is_published then
-  insert into public.crtv_creator_supporter_clubs(creator_profile_id,club_name,club_slug,description)
-  values(new.id,new.display_name||' Supporter Club',new.slug||'-supporters','A free community club for viewers who enjoy '||new.display_name||' on CrowRules TV.')
-  on conflict(creator_profile_id) do update set club_name=excluded.club_name,club_slug=excluded.club_slug,description=excluded.description,updated_at=now();
+  insert into public.crtv_creator_supporter_clubs(creator_profile_id,club_name,club_slug,description,is_published)
+  values(new.id,new.display_name||' Supporter Club',new.slug||'-supporters','A free community club for viewers who enjoy '||new.display_name||' on CrowRules TV.',true)
+  on conflict(creator_profile_id) do update set club_name=excluded.club_name,club_slug=excluded.club_slug,description=excluded.description,is_published=true,updated_at=now();
+ else
+  update public.crtv_creator_supporter_clubs set is_published=false,updated_at=now() where creator_profile_id=new.id;
  end if; return new; end $$;
 revoke all on function public.crtv_seed_creator_supporter_club() from public,anon,authenticated;
 drop trigger if exists crtv_seed_creator_supporter_club_trigger on public.crtv_creator_profiles;
