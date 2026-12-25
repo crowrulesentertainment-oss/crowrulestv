@@ -230,6 +230,7 @@ Community Experience 2.5 adds member-controlled social identity, collectible dig
 
 ### Files
 - `assets/js/social-identity.js`
+- `assets/js/social-admin.js` (Mission Control supporter club manager)
 - `assets/css/discovery-experience.css`
 - `supabase/migrations/20261224_crtv_community_experience_2_5.sql`
 
