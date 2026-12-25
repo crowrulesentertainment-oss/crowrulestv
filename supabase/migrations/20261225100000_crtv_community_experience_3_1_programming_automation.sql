@@ -36,7 +36,8 @@ create policy "Network admins manage recurring series schedules" on public.crtv_
 grant select,insert,update,delete on public.crtv_programming_queue to authenticated;
 grant select on public.crtv_programming_queue to anon;
 grant select,insert,update,delete on public.crtv_series_schedules to authenticated;
-create or replace view public.crtv_public_programming_calendar with (security_invoker=true) as select q.id,q.channel_id,c.channel_number,c.name as channel_name,q.title,q.description,q.planned_start,q.scheduled_end,q.duration_seconds,q.rotation_mode,q.status,q.program_id from public.crtv_programming_queue q join public.crtv_channels c on c.id=q.channel_id where q.status in ('scheduled','aired') and c.is_active=true;
+revoke select on public.crtv_programming_queue from anon;
+create or replace view public.crtv_public_programming_calendar with (security_invoker=false) as select q.id,q.channel_id,c.channel_number,c.name as channel_name,q.title,q.description,q.planned_start,q.scheduled_end,q.duration_seconds,q.rotation_mode,q.status,q.program_id from public.crtv_programming_queue q join public.crtv_channels c on c.id=q.channel_id where q.status in ('scheduled','aired') and c.is_active=true;
 grant select on public.crtv_public_programming_calendar to anon,authenticated;
 create or replace function private.crtv_process_programming_queue() returns jsonb language plpgsql security definer set search_path='' as $$
 declare s record; v_submission public.crtv_episode_submissions%rowtype; q record; v_video_id text; v_program_id uuid; v_generated integer:=0; v_scheduled integer:=0; v_conflicts integer:=0; v_next timestamptz;
