@@ -40,15 +40,12 @@ results.innerHTML=filtered.map(function(c){return card(c,c.genre||"CHANNEL","EXP
 async function load(){
 if(busy||document.hidden)return;client=client||(window.crtvGetSupabaseClient&&window.crtvGetSupabaseClient());if(!client)return;busy=true;
 try{
-var results=await Promise.all([
-client.from("crtv_channels").select("id,channel_number,name,genre,description,artwork_url,is_active,is_featured,sort_order").eq("is_active",true).order("sort_order").order("channel_number"),
-client.rpc("crtv_public_channel_view_counts"),
-client.rpc("crtv_public_current_viewers")
-]);
-results.forEach(function(r){if(r.error)throw r.error;});
-channelRows=results[0].data||[];
-viewRows=mapBy(results[1].data,"channel_id","total_views");
-viewerRows=mapBy(results[2].data,"channel_id","viewer_count");
+var result=await client.from("crtv_channels").select("id,channel_number,name,genre,description,artwork_url,is_active,is_featured,sort_order").eq("is_active",true).order("sort_order").order("channel_number");
+if(result.error)throw result.error;
+channelRows=result.data||[];
+var snapshot=window.CrowRulesTVCounters&&window.CrowRulesTVCounters.snapshot?window.CrowRulesTVCounters.snapshot():{};
+viewRows=new Map(Object.entries(snapshot.channelViews||{}).map(function(x){return [x[0],Number(x[1])||0];}));
+viewerRows=new Map(Object.entries(snapshot.currentViewersByChannel||{}).map(function(x){return [x[0],Number(x[1])||0];}));
 render();
 }catch(e){console.warn("[CrowRules TV] Discovery Engine refresh failed:",e);}finally{busy=false;}
 }
@@ -62,5 +59,5 @@ var observer=new MutationObserver(function(){if(root.querySelector(".neo-hero, .
 observer.observe(root,{childList:true,subtree:true});
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot,{once:true});else boot();
 window.addEventListener("focus",schedule);document.addEventListener("visibilitychange",function(){if(!document.hidden)schedule();});
-window.addEventListener("crtv:counters-updated",schedule);
+window.addEventListener("crtv:counters-updated",function(event){var detail=event.detail||{};viewRows=new Map(Object.entries(detail.channelViews||{}).map(function(x){return [x[0],Number(x[1])||0];}));viewerRows=new Map(Object.entries(detail.currentViewersByChannel||{}).map(function(x){return [x[0],Number(x[1])||0];}));render();});
 })();
