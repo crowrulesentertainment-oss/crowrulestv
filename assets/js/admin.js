@@ -29,13 +29,55 @@ function decorateAccountPickers(root){
  if(!root)return;
  const fields=[...root.querySelectorAll('[data-field="youtube_channel_url"],[data-playlist-channel-url],#program-youtube-channel')];
  fields.forEach(input=>{
-  if(input.previousElementSibling?.matches("[data-account-picker]"))return;
-  const select=document.createElement("select");select.dataset.accountPicker="";select.setAttribute("aria-label","Choose a saved originating YouTube account");select.style.cssText="width:100%;margin:5px 0;background:#080e14;border:1px solid var(--line);border-radius:7px;color:#fff;padding:9px";
+  let select=input.previousElementSibling?.matches("[data-account-picker]")?input.previousElementSibling:null;
+  if(!select){
+   select=document.createElement("select");select.dataset.accountPicker="";select.setAttribute("aria-label","Choose a saved originating YouTube account");select.style.cssText="width:100%;margin:5px 0;background:#080e14;border:1px solid var(--line);border-radius:7px;color:#fff;padding:9px";
+   input.parentNode.insertBefore(select,input);
+   select.addEventListener("change",()=>{if(select.value)input.value=select.value;});
+  }
+  const current=input.value.trim();
   select.innerHTML='<option value="">Choose saved YouTube account (optional)</option>'+youtubeAccounts.filter(a=>a.is_active).map(a=>'<option value="'+esc(a.channel_url)+'">'+esc(a.name)+'</option>').join("");
-  select.addEventListener("change",()=>{if(select.value)input.value=select.value;});
-  input.parentNode.insertBefore(select,input);
-  const match=youtubeAccounts.find(a=>a.channel_url===input.value);if(match)select.value=match.channel_url;
+  const match=youtubeAccounts.find(a=>a.channel_url===current);if(match)select.value=match.channel_url;
+  let saveButton=input.nextElementSibling?.matches("[data-save-youtube-account]")?input.nextElementSibling:null;
+  if(!saveButton){
+   saveButton=document.createElement("button");saveButton.type="button";saveButton.dataset.saveYoutubeAccount="";saveButton.className="btn";saveButton.textContent="＋ Save URL to account library";
+   saveButton.style.cssText="margin:5px 0 8px;padding:7px 10px;font-size:12px";
+   input.insertAdjacentElement("afterend",saveButton);
+   saveButton.addEventListener("click",()=>quickSaveYouTubeAccount(input,saveButton));
+  }
  });
+}
+async function quickSaveYouTubeAccount(input,button){
+ const url=input.value.trim();
+ if(!/^https:\/\/(?:www\.)?youtube\.com\/(?:@[^\s/]+|channel\/[A-Za-z0-9_-]+|c\/[^\s/]+|user\/[^\s/]+)\/?$/i.test(url)){
+  notice("Enter a valid YouTube channel URL before saving it to your account library.","error");input.focus();return;
+ }
+ const existing=youtubeAccounts.find(a=>a.channel_url===url);
+ if(existing){
+  if(!existing.is_active){
+   const {error}=await client.from("crtv_youtube_accounts").update({is_active:true,updated_at:new Date().toISOString()}).eq("id",existing.id);
+   if(error){notice("Could not reactivate saved account: "+error.message,"error");return;}
+   await loadYouTubeAccounts();
+  }
+  decorateAccountPickers(input.closest("#channels-list,#program-form")||document);
+  const picker=input.previousElementSibling?.matches("[data-account-picker]")?input.previousElementSibling:null;if(picker)picker.value=url;
+  notice("This YouTube URL is already saved in your account library and is ready to use.","ok");return;
+ }
+ let suggested="";
+ try{const u=new URL(url);suggested=decodeURIComponent(u.pathname.split("/").filter(Boolean).pop()||"");if(suggested.startsWith("@"))suggested=suggested.slice(1);suggested=suggested.replace(/[-_]+/g," ").trim();}catch{}
+ const name=prompt("Name this saved YouTube account:",suggested||"YouTube creator");
+ if(name===null)return;
+ if(!name.trim()){notice("Enter a display name to save this YouTube account.","error");return;}
+ button.disabled=true;
+ try{
+  const {error}=await client.from("crtv_youtube_accounts").insert({name:name.trim(),channel_url:url,is_active:true,updated_at:new Date().toISOString()});
+  if(error)throw error;
+  await loadYouTubeAccounts();
+  decorateAccountPickers(input.closest("#channels-list,#program-form")||document);
+  const picker=input.previousElementSibling?.matches("[data-account-picker]")?input.previousElementSibling:null;if(picker)picker.value=url;
+  notice("Saved "+name.trim()+" to the YouTube account library. It is now available in every account selector.","ok");
+ }catch(error){notice("Could not save YouTube account: "+error.message,"error");}
+ finally{button.disabled=false;}
 }
 async function saveYouTubeAccount(event){
  event.preventDefault();const id=$("#youtube-account-id").value.trim(),name=$("#youtube-account-name").value.trim(),url=$("#youtube-account-url").value.trim(),active=$("#youtube-account-active").checked,button=$("#youtube-account-submit");
