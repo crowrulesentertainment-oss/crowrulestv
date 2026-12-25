@@ -3,7 +3,7 @@
 "use strict";
 var client=null,crowpassBusy=false,esc=function(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});};
 var safeClient=function(){return client||(client=window.crtvGetSupabaseClient&&window.crtvGetSupabaseClient());};
-var homeBusy=false,homeTimer=null;
+var homeBusy=false,homeTimer=null,pulseBusy=false;
 function style(){
  if(document.getElementById("crtv-community-style"))return;
  var s=document.createElement("style");s.id="crtv-community-style";s.textContent=`
@@ -60,8 +60,9 @@ function levelFor(points){
  return {name:current.name,order:current.order,next:current.next,progress:current.order===5?100:Math.max(0,Math.min(100,Math.round((points-current.min)/(current.next-current.min)*100)))};
 }
 async function loadCommunityPulse(){
- if(document.body.dataset.page!=="home")return;
- var db=safeClient(),root=document.getElementById("app"),hero=root&&root.querySelector(".pluto-hero");if(!db||!hero)return;
+ if(document.body.dataset.page!=="home"||pulseBusy)return;
+ var db=safeClient(),root=document.getElementById("app"),hero=root&&root.querySelector(".pluto-hero");if(!db||!hero)return;pulseBusy=true;
+ try{
  var mount=document.getElementById("crtv-community-pulse");
  if(!mount){mount=document.createElement("section");mount.id="crtv-community-pulse";mount.className="crtv-community";var poll=document.getElementById("crtv-community-poll");(poll||hero).insertAdjacentElement("afterend",mount);}
  var results=await Promise.all([
@@ -71,6 +72,8 @@ async function loadCommunityPulse(){
  if(results[0].error||results[1].error){mount.innerHTML='<article class="crtv-pulse-card"><div class="crtv-community-kicker">CROW COMMUNITY</div><p class="crtv-pulse-empty">Community updates are temporarily unavailable.</p></article>';return;}
  var leaders=results[0].data||[],activity=results[1].data||[];
  mount.innerHTML='<div class="crtv-community-pulse-grid"><section class="crtv-pulse-card"><div class="crtv-community-kicker">CROWPASS · PUBLIC OPT-IN</div><h3>Community Leaderboard</h3>'+(leaders.length?leaders.map(function(m,i){return '<div class="crtv-leaderboard-row"><span class="crtv-rank">'+String(i+1).padStart(2,"0")+'</span><div style="flex:1"><b>'+esc(m.display_name||m.username)+'</b><small>@'+esc(m.username)+' · '+esc(m.level_name)+'</small></div><strong>'+Number(m.points||0)+' pts</strong></div>';}).join(""):'<p class="crtv-pulse-empty">The leaderboard is waiting for members who choose to make their profiles public.</p>')+'<a class="crtv-community-cta" href="members.html">MEET THE MEMBERS</a></section><section class="crtv-pulse-card"><div class="crtv-community-kicker">LIVE COMMUNITY MOMENTS</div><h3>Member Activity</h3>'+(activity.length?activity.map(function(a){return '<div class="crtv-activity-row"><span>'+(a.event_type==="achievement"?"🏅":a.event_type==="channel_visit"?"📺":"🗳️")+'</span><div><b>'+esc(a.display_name)+' · '+esc(a.event_label)+'</b><small>'+new Date(a.created_at).toLocaleString()+'</small></div></div>';}).join(""):'<p class="crtv-pulse-empty">When public members earn achievements, explore channels and vote, their community moments will appear here.</p>')+'</section></div>';
+ }catch(e){console.warn('[CrowRules TV] Community feed could not refresh:',e);}
+ finally{pulseBusy=false;}
 }
 async function recordChannelVisit(){
  if(document.body.dataset.page!=="channel")return;
@@ -102,7 +105,7 @@ function renderCrowPass(){
 }
 function boot(){
  style();
- if(document.body.dataset.page==="home"){loadHomePoll();loadCommunityPulse();homeTimer=setInterval(function(){loadHomePoll();loadCommunityPulse();},30000);var homeRoot=document.getElementById("app");if(homeRoot){var homeObserver=new MutationObserver(function(){if(homeRoot.querySelector(".pluto-hero")){loadHomePoll();loadCommunityPulse();}});homeObserver.observe(homeRoot,{childList:true,subtree:true});}}
+ if(document.body.dataset.page==="home"){loadHomePoll();loadCommunityPulse();homeTimer=setInterval(function(){loadHomePoll();loadCommunityPulse();},30000);var homeRoot=document.getElementById("app");if(homeRoot){var homeObserver=new MutationObserver(function(){if(homeRoot.querySelector(".pluto-hero")){if(!document.getElementById("crtv-community-poll"))loadHomePoll();if(!document.getElementById("crtv-community-pulse"))loadCommunityPulse();}});homeObserver.observe(homeRoot,{childList:true,subtree:true});}}
  if(document.body.dataset.page==="channel")recordChannelVisit();
  if(document.body.dataset.page==="membership"){
   var observer=new MutationObserver(function(){renderCrowPass();});
