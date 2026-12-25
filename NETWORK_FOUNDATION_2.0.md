@@ -314,3 +314,54 @@ Community Experience 2.7 gives every approved, published creator a public hub wi
 - `supabase/migrations/20261225060050_crtv_community_experience_2_7_discussion_author_privacy.sql`
 
 The schema migration was applied to the CrowRules TV Supabase project. JavaScript syntax checks passed. Live signed-in browser testing and GitHub Pages deployment verification remain outstanding.
+
+ 
+## Community Experience 2.8 — Creator Growth & Collaboration Network
+
+Community Experience 2.8 adds an end-to-end growth and collaboration workflow on top of the approved creator profiles and creator hubs.
+
+### Creator applications
+- Active CrowRules TV members can submit creator applications with channel name, channel URL, portfolio URL, bio and an optional introduction.
+- Applicants can view only their own application status.
+- Mission Control can move applications into review, approve them or decline them with an internal note.
+- Approval uses the restricted `crtv_admin_review_creator_application(uuid,text,text)` RPC. It verifies trusted `app_metadata.role` claims, creates or updates the creator profile, and publishes the approved profile.
+
+### Creator collaboration
+- Members can request a creator collaboration or guest appearance with another approved creator.
+- Requests are visible only to the requester, the owner of the target creator profile and network administrators.
+- The target creator can accept or decline; requesters can cancel their pending requests.
+- Response updates are restricted to status, response note and response timestamp columns.
+
+### Shared episode projects
+- Approved creator owners can create public shared episode projects with a description, episode number and target release date.
+- Project owners can invite other approved creators and specify each collaborator's role.
+- Invited creators can accept or decline invitations from their member dashboard.
+- Public projects appear in the originating creator's public hub. Private project records remain available only to authorized owners and invitees.
+
+### Recommendations and network rankings
+- The public creator directory now includes the network-wide Creator Growth Rankings.
+- Rankings combine follower totals, 30-day unique creator-profile views, 30-day episode releases and 30-day community activity into a transparent score: followers × 5 + views + episodes × 10 + community posts × 3.
+- The ranking RPC returns published creator profile details and aggregate counts only; it does not return member identities or individual follow records.
+- Ranking and recommendation results are based on the live data currently available, not fabricated starter scores.
+
+### Database and security
+- Added `crtv_creator_applications`, `crtv_creator_collaboration_requests`, `crtv_shared_episode_projects` and `crtv_shared_episode_project_participants`.
+- RLS is enabled on all four tables; client grants are explicitly scoped.
+- Active TV membership is required to submit applications and collaboration requests.
+- Creator project creation and invitations require ownership of an approved, published creator profile.
+- Participant response permissions are limited to response fields so invited creators cannot rewrite project or creator ownership.
+- The application-review RPC is SECURITY DEFINER by design and checks network_admin/network_owner from trusted app_metadata before any change.
+- The ranking RPC is SECURITY DEFINER by design because it returns only public creator profiles and aggregate counts while reading private follow relationships. It has no parameters and exposes no member identifiers.
+- No service-role key was added to browser code.
+
+### Files
+- `assets/js/creator-growth.js`
+- `assets/js/creator-growth-admin.js`
+- `assets/js/creators-directory.js`
+- `assets/js/creator-hub.js`
+- `assets/css/discovery-experience.css`
+- `supabase/migrations/20261225070000_crtv_community_experience_2_8_creator_growth_collaboration.sql`
+- `supabase/migrations/20261225070001_crtv_community_experience_2_8_creator_application_review.sql`
+- `supabase/migrations/20261225070002_crtv_community_experience_2_8_column_scoped_updates.sql`
+
+The database changes were applied and verified. The four client JavaScript files pass syntax checks. The project currently has no creator applications, collaboration requests or shared episode projects, and the ranking RPC currently returns no creator rows because there are no approved, published creator profiles yet. Signed-in browser testing and GitHub Pages deployment verification remain outstanding.
