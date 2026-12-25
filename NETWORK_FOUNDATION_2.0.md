@@ -446,3 +446,7 @@ Implemented 2026-12-25.
 - Production team capabilities are enforced in RLS, not merely displayed: task management, document editing, guest coordination and episode submission require the corresponding active team assignment permission. Project owners and network administrators retain their management access.
 - Episode handoff rejects duplicate active/completed handoffs for the same submission and prevents overlapping published programs on the selected channel.
 - Existing TV Guide RLS policies are reused rather than maintaining duplicate public/admin policies.
+
+- Episode quality control is two-stage: creators complete checklist items, then network administrators independently verify required items. Any change to a creator-completed check clears its prior network verification. Broadcast handoff is blocked until every required item is both complete and verified.
+- The 15-minute production Cron job also finalizes scheduled episodes as aired after their scheduled end and queues an in-app completion notification for the submitting creator.
+- Added crtv_episode_qc_verifications for the network review record.
