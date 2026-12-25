@@ -70,8 +70,6 @@ if(!client||realtime)return;var ch=client.channel("crtv-public-network-editorial
 ["crtv_editorial_shelves","crtv_editorial_shelf_items","crtv_creator_profiles","crtv_network_events","crtv_network_settings"].forEach(function(table){ch=ch.on("postgres_changes",{event:"*",schema:"public",table:table},schedule);});
 realtime=ch.subscribe(function(status){if(status==="SUBSCRIBED")console.info("CrowRules TV editorial live updates connected.");});
 }
-var observer=new MutationObserver(function(){if(root.querySelector(".neo-hero, .pluto-hero")&&!root.querySelector("#crtv-mission-control-shelves")){lastSignature="";schedule();}});
-observer.observe(root,{childList:true,subtree:true});
 function boot(){client=window.crtvGetSupabaseClient?window.crtvGetSupabaseClient():null;load().finally(connect);setInterval(function(){if(!document.hidden)load();},30000);}
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot,{once:true});else boot();
 window.addEventListener("focus",schedule);document.addEventListener("visibilitychange",function(){if(!document.hidden)schedule();});
