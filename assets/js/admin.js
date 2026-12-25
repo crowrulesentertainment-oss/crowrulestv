@@ -740,6 +740,74 @@ async function fetchPlaylistVideoRuntime(videoId){
   poll=setInterval(()=>{try{const seconds=player?.getDuration?.();if(Number.isFinite(seconds)&&seconds>0)finish(null,Math.round(seconds));else if(++tries>=45)finish(new Error("Runtime unavailable for "+videoId+"."));}catch(e){if(++tries>=45)finish(e);}},300);
  });
 }
+async function appendNewPlaylistVideos({button,start,days,targets}){
+ button.disabled=true;button.textContent="Checking for new playlist videos…";
+ const report=[],inserts=[];
+ try{
+  for(const ch of targets){
+   const playlistRows=(ch.playlists?.length?ch.playlists:[{title:ch.name,playlist_id:ch.playlist_id}]).filter(p=>p.playlist_id);
+   if(!playlistRows.length)continue;
+   const existing=[];let from=0;
+   while(true){
+    const {data,error}=await client.from("crtv_programs").select("id,video_id,starts_at,ends_at").eq("channel_id",ch.id).order("starts_at").range(from,from+999);
+    if(error)throw new Error("Could not inspect the existing schedule for CH "+ch.channel_number+": "+error.message);
+    existing.push(...(data||[]));if(!data||data.length<1000)break;from+=1000;
+   }
+   const knownIds=new Set(existing.map(row=>row.video_id).filter(Boolean));
+   const perPlaylist=[],seen=new Set();
+   for(const playlist of playlistRows){
+    try{
+     const ids=await fetchYouTubePlaylistIds(playlist.playlist_id);
+     const ordered=playlist.playback_order==="oldest_first"?ids.slice().reverse():ids.slice();
+     const list=[];
+     for(let i=0;i<ordered.length;i++){
+      const id=ordered[i];if(seen.has(id))continue;seen.add(id);
+      list.push({id,playlistTitle:playlist.title||ch.name,playlistId:playlist.playlist_id,youtubeChannelUrl:playlist.youtube_channel_url||ch.youtube_channel_url||null,position:i+1});
+     }
+     perPlaylist.push(list);
+    }catch(error){report.push("CH "+ch.channel_number+" · "+(playlist.title||playlist.playlist_id)+": "+error.message);}
+   }
+   let orderedVideos=[];
+   if(ch.playlist_rotation_mode==="round_robin"&&perPlaylist.length>1){
+    const longest=Math.max(0,...perPlaylist.map(list=>list.length));
+    for(let episode=0;episode<longest;episode++)perPlaylist.forEach(list=>{if(list[episode])orderedVideos.push(list[episode]);});
+   }else orderedVideos=perPlaylist.flat();
+   const unseen=orderedVideos.filter(video=>!knownIds.has(video.id));
+   if(!unseen.length){report.push("CH "+ch.channel_number+" "+ch.name+": no never-before-scheduled videos found; existing guide left untouched.");continue;}
+   const verified=[];
+   for(let i=0;i<unseen.length;i++){
+    const video=unseen[i];button.textContent="Checking new videos · CH "+ch.channel_number+" · "+(i+1)+"/"+unseen.length;
+    try{
+     const [seconds,meta]=await Promise.all([
+      fetchPlaylistVideoRuntime(video.id),
+      fetch("https://www.youtube.com/oembed?url="+encodeURIComponent("https://www.youtube.com/watch?v="+video.id)+"&format=json").then(r=>r.ok?r.json():null).catch(()=>null)
+     ]);
+     verified.push({...video,seconds,title:meta?.title||video.playlistTitle+" · Episode "+video.position});
+    }catch(error){report.push("CH "+ch.channel_number+": skipped new video "+video.id+" ("+error.message+")");}
+   }
+   if(!verified.length){report.push("CH "+ch.channel_number+": no new videos had verified runtimes; existing guide left untouched.");continue;}
+   const latestEnd=existing.reduce((max,row)=>{const value=new Date(row.ends_at).getTime();return Number.isFinite(value)?Math.max(max,value):max;},0);
+   let cursor=Math.max(Date.now(),start.getTime(),latestEnd);
+   const horizon=cursor+days*86400000;
+   let added=0;
+   for(const video of verified){
+    const end=cursor+video.seconds*1000;
+    if(end>horizon)break;
+    inserts.push({channel_id:ch.id,title:video.title.slice(0,120),description:"Automatically scheduled from "+video.playlistTitle+" · Append-only new playlist video.",video_id:video.id,youtube_channel_url:video.youtubeChannelUrl||ch.youtube_channel_url||null,duration_seconds:video.seconds,starts_at:new Date(cursor).toISOString(),ends_at:new Date(end).toISOString(),is_published:true,is_featured:false});
+    cursor=end;added++;
+   }
+   report.push("CH "+ch.channel_number+" "+ch.name+": "+added+" new video(s) queued after the latest existing program; "+(verified.length-added)+" held for a later append because they exceed the selected "+days+"-day window. No existing entries were changed.");
+  }
+  if(!inserts.length){notice(report.join(" | ")||"No new playlist videos were ready. The existing guide was not changed.","ok");return;}
+  for(let i=0;i<inserts.length;i+=100){
+   const {error}=await client.from("crtv_programs").insert(inserts.slice(i,i+100));
+   if(error)throw new Error("Could not append new guide entries after "+i+" inserted rows: "+error.message+". Existing schedule entries were not deleted or updated.");
+  }
+  await loadPrograms();
+  notice("Append complete: added "+inserts.length+" new playlist video(s). Existing and currently active schedule entries were preserved. "+report.join(" | "),"ok");
+ }catch(error){notice("Append stopped: "+error.message+(report.length?" "+report.join(" | "):"")+" Existing schedule entries were not deleted or updated.","error");}
+ finally{button.disabled=false;button.textContent="Apply playlist schedule";}
+}
 async function generatePlaylistGuide(){
  const button=$("#generate-playlist-guide"),startInput=$("#playlist-guide-start"),daysInput=$("#playlist-guide-days"),mode=$("#playlist-guide-mode");
  if(!button||button.disabled)return;
@@ -747,6 +815,7 @@ async function generatePlaylistGuide(){
  if(!startInput.value||Number.isNaN(start.getTime())){notice("Choose a valid schedule start time.","error");return;}
  const horizon=new Date(start.getTime()+days*86400000),targets=channels.filter(c=>c.is_active!==false&&(c.playlists?.length||c.playlist_id));
  if(!targets.length){notice("No active channels have YouTube playlists saved. Add playlists in Channel Management first.","error");return;}
+ if(operation==="append"){await appendNewPlaylistVideos({button,start,days,targets});return;}
  if(operation==="recreate"&&!window.confirm("RECREATE SCHEDULE? This permanently deletes EVERY program entry, including manually added programs, for the selected date range on ALL active playlist-enabled channels. Entries outside this range are not changed. Continue?"))return;
  button.disabled=true;button.textContent="Reading playlists…";
  const report=[],prepared=[];
