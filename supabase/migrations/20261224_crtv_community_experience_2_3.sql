@@ -224,3 +224,9 @@ grant execute on function private.crtv_daily_checkin_impl() to authenticated;
 create or replace function public.crtv_daily_checkin() returns jsonb language sql security invoker set search_path='' as $$ select private.crtv_daily_checkin_impl(); $$;
 revoke all on function public.crtv_daily_checkin() from public,anon;
 grant execute on function public.crtv_daily_checkin() to authenticated;
+
+-- Referral codes are minted only by the private RPC; members cannot choose or overwrite their own codes.
+revoke insert on public.crtv_member_referral_codes from authenticated;
+drop policy if exists "Members create own referral code" on public.crtv_member_referral_codes;
+drop policy if exists "No direct member referral access" on public.crtv_member_referrals;
+create policy "No direct member referral access" on public.crtv_member_referrals for select to authenticated using (false);
