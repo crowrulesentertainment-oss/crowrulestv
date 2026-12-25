@@ -608,10 +608,49 @@ function startAudienceRealtime(){
  }).subscribe(status=>{const indicator=$("#analytics-realtime-status");if(indicator){indicator.dataset.state=status==="SUBSCRIBED"?"connected":(["CHANNEL_ERROR","TIMED_OUT","CLOSED"].includes(status)?"error":"connecting");indicator.textContent=status==="SUBSCRIBED"?"REALTIME CONNECTED":(["CHANNEL_ERROR","TIMED_OUT","CLOSED"].includes(status)?"POLLING FALLBACK":"CONNECTING");}if(status==="SUBSCRIBED")console.info("Mission Control audience realtime connected.");else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED")console.warn("Audience realtime unavailable; polling fallback remains active.");});
  audienceRealtimeChannel=channel;
 }
+let playlistSubmissionRows=[];
+function renderPlaylistSubmissions(){
+ const host=$("#playlist-submission-list");if(!host)return;
+ const query=($("#playlist-submission-search")?.value||"").trim().toLowerCase();
+ const filter=$("#playlist-submission-filter")?.value||"all";
+ const rows=playlistSubmissionRows.filter(r=>(filter==="all"||r.status===filter)&&[r.creator_name,r.contact_email,r.youtube_channel_url,r.playlist_url,r.category].join(" ").toLowerCase().includes(query));
+ const counts={total:playlistSubmissionRows.length,pending:playlistSubmissionRows.filter(r=>r.status==="pending"||r.status==="under_review").length,approved:playlistSubmissionRows.filter(r=>r.status==="approved").length};
+ const stats=$("#playlist-submission-stats");
+ if(stats)stats.innerHTML='<div class="stat"><small>TOTAL REQUESTS</small><b>'+counts.total+'</b></div><div class="stat"><small>AWAITING REVIEW</small><b>'+counts.pending+'</b></div><div class="stat"><small>APPROVED</small><b>'+counts.approved+'</b></div>';
+ host.innerHTML=rows.map(r=>'<article class="channel-editor" data-playlist-submission="'+esc(r.id)+'"><div class="channel-editor-head"><div><b>'+esc(r.creator_name)+'</b><div class="muted">'+esc(r.contact_email)+' · '+new Date(r.submitted_at).toLocaleString()+'</div></div><span class="status">'+esc(r.status.replace("_"," ").toUpperCase())+'</span></div><div class="form-grid"><div><div class="muted">YOUTUBE CHANNEL</div><a href="'+esc(r.youtube_channel_url)+'" target="_blank" rel="noopener noreferrer">'+esc(r.youtube_channel_url)+'</a></div><div><div class="muted">PLAYLIST TO EMBED</div><a href="'+esc(r.playlist_url)+'" target="_blank" rel="noopener noreferrer">'+esc(r.playlist_url)+'</a></div><div><div class="muted">CATEGORY</div>'+esc(r.category||"Other")+'</div><div><div class="muted">CREATOR DESCRIPTION</div><div>'+esc(r.description||"No description supplied.")+'</div></div></div><div class="toolbar" style="margin-top:12px"><label class="muted" for="submission-status-'+esc(r.id)+'">REVIEW STATUS</label><select class="analytics-select submission-status" id="submission-status-'+esc(r.id)+'"><option value="pending" '+(r.status==="pending"?"selected":"")+'>Pending</option><option value="under_review" '+(r.status==="under_review"?"selected":"")+'>Under review</option><option value="approved" '+(r.status==="approved"?"selected":"")+'>Approved</option><option value="declined" '+(r.status==="declined"?"selected":"")+'>Declined</option></select></div><div class="field"><label>ADMIN NOTES (PRIVATE)</label><textarea class="submission-notes" maxlength="3000" placeholder="Internal review notes…">'+esc(r.admin_notes||"")+'</textarea></div><div class="toolbar"><button class="btn primary save-submission-notes" type="button">Save notes</button><button class="btn delete-playlist-submission" type="button">Delete request</button></div></article>').join("")||'<p class="muted">'+(playlistSubmissionRows.length?'No requests match this search/filter.':'No creator playlist requests have been submitted yet.')+'</p>';
+ host.querySelectorAll(".submission-status").forEach(select=>select.addEventListener("change",async()=>{
+  const card=select.closest("[data-playlist-submission]"),id=card.dataset.playlistSubmission;
+  const {data:{user}}=await client.auth.getUser();
+  const {error}=await client.from("crtv_playlist_submissions").update({status:select.value,reviewed_at:select.value==="pending"?null:new Date().toISOString(),reviewed_by:select.value==="pending"?null:user?.id||null}).eq("id",id);
+  if(error){notice("Could not update playlist request status: "+error.message,"error");return;}
+  notice("Playlist request status updated.","ok");await loadPlaylistSubmissions();
+ }));
+ host.querySelectorAll(".save-submission-notes").forEach(button=>button.addEventListener("click",async()=>{
+  const card=button.closest("[data-playlist-submission]");button.disabled=true;
+  const {error}=await client.from("crtv_playlist_submissions").update({admin_notes:card.querySelector(".submission-notes").value}).eq("id",card.dataset.playlistSubmission);
+  button.disabled=false;
+  if(error){notice("Could not save private admin notes: "+error.message,"error");return;}
+  notice("Private admin notes saved.","ok");await loadPlaylistSubmissions();
+ }));
+ host.querySelectorAll(".delete-playlist-submission").forEach(button=>button.addEventListener("click",async()=>{
+  const card=button.closest("[data-playlist-submission]");
+  if(!confirm("Permanently delete this playlist request? This cannot be undone."))return;
+  button.disabled=true;const {error}=await client.from("crtv_playlist_submissions").delete().eq("id",card.dataset.playlistSubmission);
+  if(error){button.disabled=false;notice("Could not delete playlist request: "+error.message,"error");return;}
+  notice("Playlist request deleted.","ok");await loadPlaylistSubmissions();
+ }));
+}
+async function loadPlaylistSubmissions(){
+ const host=$("#playlist-submission-list");if(!host||!client)return;
+ host.innerHTML='<p class="muted">Loading creator requests…</p>';
+ const {data,error}=await client.from("crtv_playlist_submissions").select("id,creator_name,contact_email,youtube_channel_url,playlist_url,category,description,status,admin_notes,submitted_at,reviewed_at,reviewed_by").order("submitted_at",{ascending:false}).limit(250);
+ if(error){host.innerHTML='<p class="message error">Could not load creator requests: '+esc(error.message)+'. Confirm the playlist-submissions migration was applied to the configured project.</p>';return;}
+ playlistSubmissionRows=data||[];renderPlaylistSubmissions();
+}
 async function enter(user){
  if(!allowed(user)){if(broadcastRefreshTimer){clearInterval(broadcastRefreshTimer);broadcastRefreshTimer=null;}await client.auth.signOut();showDashboard(false);notice("Access denied. This account is not assigned a network_admin or network_owner app_metadata role.","error");return;}
  showDashboard(true);startAudienceRealtime();notice("Authenticated as "+user.email+".","ok");
- try{await loadYouTubeAccounts();await loadYouTubeAccounts();await loadChannels();await loadHeroBanners();await loadPrograms();await loadPlayout();await loadBroadcastStatus();await loadAnalytics();await loadPerformance();await loadTvMembers();await loadTvMembers();}catch(e){notice("Database setup required: "+e.message+". Apply supabase/schema.sql plus both CrowRules TV 3.0 migrations, then check Data API access.","error");}
+ try{await loadYouTubeAccounts();await loadYouTubeAccounts();await loadChannels();await loadHeroBanners();await loadPrograms();await loadPlayout();await loadBroadcastStatus();await loadAnalytics();await loadPerformance();await loadTvMembers();await loadTvMembers();await loadPlaylistSubmissions();}catch(e){notice("Database setup required: "+e.message+". Apply supabase/schema.sql plus both CrowRules TV 3.0 migrations, then check Data API access.","error");}
  if(broadcastRefreshTimer)clearInterval(broadcastRefreshTimer);
  broadcastRefreshTimer=setInterval(async()=>{if(broadcastRefreshBusy||!client)return;broadcastRefreshBusy=true;try{await loadBroadcastStatus();await loadAnalytics();await loadPerformance();}catch(e){console.warn("Mission Control refresh failed:",e.message);}finally{broadcastRefreshBusy=false;}},15000);
 }
@@ -763,7 +802,7 @@ async function init(){
  if(!client){notice("Supabase could not initialize. Please refresh and try again.","error");return;}
  $("#config-note").textContent="Project configured. Authorized administrator sign-in is enabled.";
  $("#login-btn").addEventListener("click",async()=>{const email=$("#email").value.trim(),password=$("#password").value;const {data,error}=await client.auth.signInWithPassword({email,password});if(error){notice(error.message,"error");return;}await enter(data.user);});
- $("#refresh-broadcast")?.addEventListener("click",loadBroadcastStatus);$("#refresh-analytics")?.addEventListener("click",loadAnalytics);$("#refresh-tv-members")?.addEventListener("click",loadTvMembers);$("#export-tv-members")?.addEventListener("click",exportTvMembersCsv);$("#export-audience-csv")?.addEventListener("click",exportAudienceCsv);$("#refresh-performance")?.addEventListener("click",loadPerformance);$("#analytics-range")?.addEventListener("change",()=>{loadAnalytics();loadPerformance();loadTvMembers();});
+ $("#refresh-broadcast")?.addEventListener("click",loadBroadcastStatus);$("#refresh-playlist-submissions")?.addEventListener("click",loadPlaylistSubmissions);$("#playlist-submission-search")?.addEventListener("input",renderPlaylistSubmissions);$("#playlist-submission-filter")?.addEventListener("change",renderPlaylistSubmissions);$("#refresh-analytics")?.addEventListener("click",loadAnalytics);$("#refresh-tv-members")?.addEventListener("click",loadTvMembers);$("#export-tv-members")?.addEventListener("click",exportTvMembersCsv);$("#export-audience-csv")?.addEventListener("click",exportAudienceCsv);$("#refresh-performance")?.addEventListener("click",loadPerformance);$("#analytics-range")?.addEventListener("change",()=>{loadAnalytics();loadPerformance();loadTvMembers();});
  bindVisualScheduleControls();
  $("#create-channel-form")?.addEventListener("submit",createChannel);
  $("#hero-banner-form")?.addEventListener("submit",saveHeroBanner);
