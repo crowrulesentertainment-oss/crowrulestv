@@ -85,3 +85,7 @@ The repository's root `render.yaml` defines a Render Background Worker. Review t
 ## Important production hardening
 
 This is an operational continuity foundation, not a guarantee of broadcast availability. YouTube RTMP process state does not prove YouTube accepted the stream. The worker verifies its own output processes and public R2 HLS manifest/segment, but YouTube-side ingest acceptance remains unverified. R2 stale-object cleanup, multi-worker leader election, and end-to-end production stream testing are still required before claiming fully autonomous 24/7 service. Use one worker instance until distributed leader election is implemented.
+
+### Community Experience 3.4 deployment status
+
+The worker source and recovery tests are committed, but the connected Render workspace currently has no registered CrowRules TV background-worker service. The `render.yaml` blueprint is the deployment definition; create/adopt the worker in Render and set the required secrets there before the new recovery loop can run. No credentials belong in GitHub. Do not treat the source commit as a live deployment.
