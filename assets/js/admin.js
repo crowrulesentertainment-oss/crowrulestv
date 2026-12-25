@@ -691,14 +691,19 @@ async function loadPlaylistSubmissions(){
 }
 
 /* Network Headquarters — Network Foundation 2.0 */
-let nhShelves=[],nhCreators=[],nhSpotlightItems=[];
+let nhShelves=[],nhCreators=[],nhSpotlightItems=[],nhBound=false;
 const nhNow=()=>new Date().toISOString();
 const nhMsg=(message,type="")=>notice(message,type);
 function nhClearCreatorForm(){["id","name","slug","youtube","website","avatar","cover","bio"].forEach(k=>{const el=$("#nh-creator-"+k);if(el)el.value="";});$("#nh-creator-published").checked=false;}
 function nhClearShelfForm(){["id","title","slug","subtitle"].forEach(k=>$("#nh-shelf-"+k).value="");$("#nh-shelf-type").value="manual";$("#nh-shelf-order").value="100";$("#nh-shelf-published").checked=false;}
 async function nhLoadDashboard(){
- const tables=["crtv_editorial_shelves","crtv_creator_profiles","crtv_playlist_submissions","crtv_network_events"];
- const counts=await Promise.all(tables.map(async t=>{const q=await client.from(t).select("id",{count:"exact",head:true});if(q.error)throw new Error(t+": "+q.error.message);return q.count||0;}));
+ const queries=[
+  client.from("crtv_editorial_shelves").select("id",{count:"exact",head:true}),
+  client.from("crtv_creator_profiles").select("id",{count:"exact",head:true}).eq("approval_status","approved"),
+  client.from("crtv_playlist_submissions").select("id",{count:"exact",head:true}).eq("status","pending"),
+  client.from("crtv_network_events").select("id",{count:"exact",head:true}).gte("starts_at",nhNow()).in("status",["scheduled","live"])
+ ];
+ const results=await Promise.all(queries);for(let i=0;i<results.length;i++)if(results[i].error)throw new Error("Network dashboard query failed: "+results[i].error.message);const counts=results.map(q=>q.count||0);
  const host=$("#nh-kpis");if(host)host.innerHTML=["EDITORIAL SHELVES","APPROVED CREATORS","CREATOR REQUESTS","UPCOMING EVENTS"].map((label,i)=>'<article><small>'+label+'</small><b>'+counts[i].toLocaleString()+'</b></article>').join("");
 }
 async function nhLoadSettings(){
@@ -764,8 +769,8 @@ async function nhSaveCreator(e){
 async function nhLoadSpotlight(){
  const {data,error}=await client.from("crtv_editorial_shelves").select("id").eq("slug","raven-spotlight").maybeSingle();if(error)throw error;
  if(!data){$("#nh-spotlight-list").innerHTML='<p class="muted">No Raven Spotlight shelf yet. Schedule a creator above to create it automatically.</p>';return;}
- const q=await client.from("crtv_editorial_shelf_items").select("*,crtv_creator_profiles(display_name,slug)").eq("shelf_id",data.id).order("display_order");if(q.error)throw q.error;nhSpotlightItems=q.data||[];
- $("#nh-spotlight-list").innerHTML=nhSpotlightItems.map(i=>'<article class="nh-row" data-spotlight="'+esc(i.id)+'"><div class="nh-row-main"><b>'+esc(i.title_override||i.crtv_creator_profiles?.display_name||i.item_key)+'</b><small>'+esc(i.starts_at?new Date(i.starts_at).toLocaleString():"No start")+' · '+esc(i.ends_at?new Date(i.ends_at).toLocaleString():"No end")+'</small></div><span class="nh-chip">'+(i.is_visible?"Scheduled / visible":"Hidden")+'</span><div class="nh-row-actions"><button class="btn nh-spotlight-remove" type="button">Remove</button></div></article>').join("")||'<p class="muted">No Raven Spotlight features scheduled.</p>';
+ const q=await client.from("crtv_editorial_shelf_items").select("*").eq("shelf_id",data.id).order("display_order");if(q.error)throw q.error;nhSpotlightItems=q.data||[];
+ $("#nh-spotlight-list").innerHTML=nhSpotlightItems.map(i=>'<article class="nh-row" data-spotlight="'+esc(i.id)+'"><div class="nh-row-main"><b>'+esc(i.title_override||nhCreators.find(c=>c.id===i.item_key)?.display_name||i.item_key)+'</b><small>'+esc(i.starts_at?new Date(i.starts_at).toLocaleString():"No start")+' · '+esc(i.ends_at?new Date(i.ends_at).toLocaleString():"No end")+'</small></div><span class="nh-chip">'+(i.is_visible?"Scheduled / visible":"Hidden")+'</span><div class="nh-row-actions"><button class="btn nh-spotlight-remove" type="button">Remove</button></div></article>').join("")||'<p class="muted">No Raven Spotlight features scheduled.</p>';
  $("#nh-spotlight-list").querySelectorAll(".nh-spotlight-remove").forEach(b=>b.onclick=async()=>{if(!confirm("Remove this Raven Spotlight feature?"))return;const {error}=await client.from("crtv_editorial_shelf_items").delete().eq("id",b.closest("[data-spotlight]").dataset.spotlight);if(error){nhMsg(error.message,"error");return;}await nhLoadSpotlight();});
 }
 async function nhScheduleSpotlight(e){
@@ -783,6 +788,7 @@ async function nhRefreshAll(){
  try{await nhLoadDashboard();await nhLoadSettings();await nhLoadShelves();await nhLoadCreators();await nhLoadSpotlight();}catch(error){nhMsg("Network Headquarters could not load: "+error.message,"error");}
 }
 function nhBind(){
+ if(nhBound)return;nhBound=true;
  $("#nh-refresh")?.addEventListener("click",nhRefreshAll);$("#nh-editorial-refresh")?.addEventListener("click",async()=>{try{await nhLoadShelves();await nhLoadItems();}catch(e){nhMsg(e.message,"error");}});
  $("#nh-creators-refresh")?.addEventListener("click",async()=>{try{await nhLoadCreators();await nhLoadDashboard();}catch(e){nhMsg(e.message,"error");}});
  $("#nh-spotlight-refresh")?.addEventListener("click",nhLoadSpotlight);$("#nh-settings-form")?.addEventListener("submit",nhSaveSettings);$("#nh-shelf-form")?.addEventListener("submit",nhSaveShelf);$("#nh-shelf-reset")?.addEventListener("click",nhClearShelfForm);$("#nh-item-shelf")?.addEventListener("change",nhLoadItems);$("#nh-item-form")?.addEventListener("submit",nhAddItem);$("#nh-creator-form")?.addEventListener("submit",nhSaveCreator);$("#nh-creator-reset")?.addEventListener("click",nhClearCreatorForm);$("#nh-spotlight-form")?.addEventListener("submit",nhScheduleSpotlight);
