@@ -47,3 +47,14 @@ The public homepage now reads published Network Headquarters content from the sh
 The five public editorial tables are enabled in the `supabase_realtime` publication. Public visibility continues to be controlled by the existing RLS policies; the browser uses only the publishable key.
 
 Mission Control remains the publishing interface. Draft/unpublished shelves, hidden or out-of-window items, and unapproved/unpublished creators are not rendered publicly.
+
+## Discovery Engine 2.0
+
+The public homepage also includes live discovery modules:
+
+- **Most Watched on CrowRules TV** ranks active channels by the existing public channel-view-count RPC. It is explicitly labelled all-time views rather than implying a recent trend window.
+- **Watching Now** lists channels with active viewer sessions using the public current-viewers RPC.
+- **Recently Visited Channels** uses the existing `crtv-recent` browser-local channel history.
+- **Explore by Genre** builds filter tabs from the active channel catalog in Supabase.
+
+The discovery engine reads active channel records and public aggregate RPCs using the browser's publishable key. It refreshes on focus, visibility changes, channel updates, and a 30-second polling interval. No schema changes were required.
