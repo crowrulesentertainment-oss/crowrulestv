@@ -267,3 +267,48 @@ Community Experience 2.6 adds creator follows, a personalized update feed, creat
 - `supabase/migrations/20261224_crtv_community_experience_2_6.sql`
 
 The database migration has been applied. Frontend syntax checks and signed-in creator/member browser flows remain to be completed.
+
+
+## Community Experience 2.7 — CrowRules Creator Community Hub
+
+Community Experience 2.7 gives every approved, published creator a public hub with episodes, announcements, community discussions and private engagement analytics.
+
+### Public creator experience
+- `creators.html` is the published creator directory.
+- `creator.html?slug=<creator-slug>` is the individual creator hub.
+- Creator hubs display approved profile details, website and originating YouTube subscription links.
+- Episode release cards include episode title/number, optional thumbnail, release time and video/audio URL.
+- Creator announcements appear in a separate feed.
+- Public page views are deduplicated per browser visitor key, creator and UTC day.
+
+### Creator publishing
+- The member dashboard's creator publishing form supports announcement and episode-release types.
+- Episode metadata includes episode title, number, URL, thumbnail URL and scheduled/release timestamp.
+- Creator owners can see their own engagement metrics in the member dashboard.
+
+### Community discussions
+- Active CrowRules TV members can start discussions and comment in open threads.
+- Thread authors can delete their own threads/comments.
+- Network admins and owners can pin, lock, hide, restore and delete discussions or comments in Mission Control.
+- Public discussion cards intentionally display generic member labels rather than exposing account UUIDs or private member details.
+
+### Engagement analytics
+- Creator-only aggregate analytics include unique profile views in the last 30 days, total followers, announcements and episodes published in the last 30 days, discussions and comments in the last 30 days.
+- Analytics are returned by `crtv_get_creator_engagement(uuid)`; the internal security-definer implementation lives in the non-exposed `private` schema and verifies that the signed-in user owns the requested creator profile.
+- No individual follower identities are included in creator analytics.
+
+### Database and security
+- Added `crtv_creator_discussions`, `crtv_creator_discussion_comments` and `crtv_creator_page_views`.
+- Extended `crtv_creator_updates` with episode metadata and an announcement/episode discriminator.
+- RLS is enabled on all new tables. Only active TV members can create discussions/comments; public visitors can read visible discussions/comments and record one page view per browser key per day.
+- Creator page view records are insert-only to client roles. Aggregate counts are available only to the owning creator through the checked RPC.
+- Discussion moderation uses trusted `app_metadata.role` values `network_admin` and `network_owner`.
+- Discussions and comments are included in Supabase Realtime.
+
+### Files
+- `creator.html`, `creators.html`
+- `assets/js/creator-hub.js`, `assets/js/creators-directory.js`, `assets/js/creator-hub-admin.js`
+- `assets/js/connections.js` (episode publishing and creator links)
+- `supabase/migrations/20261225060048_crtv_community_experience_2_7_creator_hub.sql`
+
+The schema migration was applied to the CrowRules TV Supabase project. JavaScript syntax checks passed. Live signed-in browser testing and GitHub Pages deployment verification remain outstanding.
