@@ -84,6 +84,7 @@ create or replace function private.crtv_refresh_intelligent_programming()
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare c record; v_visits bigint; v_live bigint; v_programs integer; v_hours numeric; v_gaps integer; v_score numeric; v_target numeric; v_rotation text; v_strength text; v_first_gap timestamptz; v_recs integer:=0; v_insights integer:=0; v_premiere record;
 begin
+ if auth.uid() is not null and coalesce(auth.jwt()->'app_metadata'->>'role','') not in ('network_admin','network_owner') then raise exception 'Network administrator access required' using errcode='42501'; end if;
  insert into public.crtv_channel_programming_strategy(channel_id) select id from public.crtv_channels where is_active on conflict(channel_id) do nothing;
  delete from public.crtv_programming_recommendations where status='pending' and generated_at<now()-interval '7 days';
  delete from public.crtv_programming_recommendations where status='pending' and recommendation_type='promote_premiere';
@@ -130,9 +131,10 @@ begin
  end loop;
  return jsonb_build_object('channels_analyzed',v_insights,'recommendations_created',v_recs,'refreshed_at',now());
 end $$;
-revoke all on function private.crtv_refresh_intelligent_programming() from public,anon,authenticated;
+revoke all on function private.crtv_refresh_intelligent_programming() from public,anon;
+grant execute on function private.crtv_refresh_intelligent_programming() to authenticated;
 create or replace function public.crtv_admin_refresh_intelligent_programming()
-returns jsonb language plpgsql security definer set search_path='' as $$
+returns jsonb language plpgsql security invoker set search_path='' as $
 begin
  if auth.uid() is null or coalesce(auth.jwt()->'app_metadata'->>'role','') not in ('network_admin','network_owner') then raise exception 'Network administrator access required' using errcode='42501'; end if;
  return private.crtv_refresh_intelligent_programming();
