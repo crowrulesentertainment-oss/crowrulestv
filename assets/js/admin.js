@@ -758,7 +758,8 @@ async function generatePlaylistGuide(){
     let ids;
     try{ids=await fetchYouTubePlaylistIds(playlist.playlist_id);}
     catch(error){report.push("CH "+ch.channel_number+": "+playlist.title+" — "+error.message);continue;}
-    for(let i=0;i<ids.length;i++){const id=ids[i];if(!seen.has(id)){seen.add(id);videos.push({id,playlistTitle:playlist.title||ch.name,playlistId:playlist.playlist_id,position:i+1});}}
+    const orderedIds=playlist.playback_order==="oldest_first"?ids.slice().reverse():ids.slice();
+    for(let i=0;i<orderedIds.length;i++){const id=orderedIds[i];if(!seen.has(id)){seen.add(id);videos.push({id,playlistTitle:playlist.title||ch.name,playlistId:playlist.playlist_id,youtubeChannelUrl:playlist.youtube_channel_url||ch.youtube_channel_url||null,position:i+1});}}
    }
    if(!videos.length){report.push("CH "+ch.channel_number+": no readable public playlist videos; left unchanged.");continue;}
    button.textContent="Checking runtimes · CH "+ch.channel_number+" · 0/"+videos.length;
@@ -774,6 +775,13 @@ async function generatePlaylistGuide(){
     }catch(error){report.push("CH "+ch.channel_number+": skipped "+video.id+" ("+error.message+")");}
    }
    if(!resolved.length){report.push("CH "+ch.channel_number+": no verified runtimes; left unchanged.");continue;}
+   let playbackVideos=resolved;
+   if(ch.playlist_rotation_mode==="round_robin"&&playlistRows.length>1){
+    const perPlaylist=playlistRows.map(playlist=>resolved.filter(video=>video.playlistId===playlist.playlist_id));
+    const interleaved=[],longest=Math.max(0,...perPlaylist.map(list=>list.length));
+    for(let episode=0;episode<longest;episode++)perPlaylist.forEach(list=>{if(list[episode])interleaved.push(list[episode]);});
+    if(interleaved.length)playbackVideos=interleaved;
+   }
    const rows=[];let from=0;
    while(true){
     const {data,error}=await client.from("crtv_programs").select("id,title,description,starts_at,ends_at").eq("channel_id",ch.id).lt("starts_at",horizon.toISOString()).gt("ends_at",start.toISOString()).order("starts_at").range(from,from+999);
@@ -783,7 +791,7 @@ async function generatePlaylistGuide(){
    const generated=rows.filter(row=>String(row.description||"").startsWith("Automatically scheduled from "));
    const remove=operation==="recreate"?rows:generated;
    const protectedRows=operation==="recreate"?[]:rows.filter(row=>!String(row.description||"").startsWith("Automatically scheduled from "));
-   prepared.push({channel:ch,removeIds:remove.map(row=>row.id),protectedRows,resolved});
+   prepared.push({channel:ch,removeIds:remove.map(row=>row.id),protectedRows,resolved:playbackVideos});
   }
   if(!prepared.length){notice(report.join(" | ")||"No channels were ready; no schedule changes were made.","error");return;}
   const allInserts=[];
@@ -802,7 +810,7 @@ async function generatePlaylistGuide(){
      if(gap<shortest){cursor=next.end;continue;}
      index++;continue;
     }
-    allInserts.push({channel_id:ch.id,title:video.title.slice(0,120),description:"Automatically scheduled from "+video.playlistTitle+" · Playlist rotation repeats in order.",video_id:video.id,youtube_channel_url:playlistRows.find(p=>p.playlist_id===video.playlistId)?.youtube_channel_url||ch.youtube_channel_url||null,duration_seconds:video.seconds,starts_at:new Date(cursor).toISOString(),ends_at:new Date(end).toISOString(),is_published:true,is_featured:false});
+    allInserts.push({channel_id:ch.id,title:video.title.slice(0,120),description:"Automatically scheduled from "+video.playlistTitle+" · "+(ch.playlist_rotation_mode==="round_robin"?"Round-robin episode rotation.":"Playlist rotation repeats in order."),video_id:video.id,youtube_channel_url:video.youtubeChannelUrl||ch.youtube_channel_url||null,duration_seconds:video.seconds,starts_at:new Date(cursor).toISOString(),ends_at:new Date(end).toISOString(),is_published:true,is_featured:false});
     cursor=end;index++;count++;
    }
    report.push("CH "+ch.channel_number+" "+ch.name+": "+count+" playlist episodes prepared; "+item.removeIds.length+" old entries will be replaced; "+protectedRows.length+" manual entries preserved.");
