@@ -77,7 +77,7 @@ Implemented as an additive layer on the existing CROW free membership and Networ
 
 ### Mission Control
 - Community & CrowPass Manager is available in the existing administrator dashboard.
-- Create and publish polls with 2–12 unique options, start/end times, and optional live results.
+- Create and publish polls with 2–12 unique options, start/end times, and optional live results. Scheduled polls become visible and voteable automatically when their start time arrives; the database enforces the active window.
 - Open or close voting and delete polls.
 - Grant any active CrowPass achievement to a member using their Supabase Auth user UUID.
 - Achievement catalogue includes First Look, Channel Explorer, Community Voice, Founding CROW, Raven Regular and Network Neighbor.
