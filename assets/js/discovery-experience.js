@@ -1,55 +1,78 @@
-/* CrowRules TV — original discovery shelves. Built from the active public catalog. */
-(() => {
-  "use strict";
-  const root = document.getElementById("app");
-  if (!root || document.body.dataset.page !== "home") return;
-  const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  const cardData = () => [...document.querySelectorAll(".channel-rail .rail-card")].map((el, i) => {
-    const title = el.querySelector(".rail-copy>b")?.textContent?.trim() || "CrowRules TV";
-    const genre = el.querySelector(".rail-copy small")?.textContent?.trim() || "Programming";
-    const art = el.querySelector(".rail-art")?.style.backgroundImage || el.style.getPropertyValue("--art");
-    return {title, genre, href:el.getAttribute("href") || "live.html", art, number:String(i+1).padStart(2,"0"), text:el.querySelector(".rail-copy")?.textContent?.trim() || ""};
-  });
-  const makeCard = (item, label, featured=false) => {
-    const style = item.art ? `style="--card-art:${esc(item.art)}"` : "";
-    return `<a class="discovery-card ${featured?"featured":""}" href="${esc(item.href)}" ${style}><span class="discovery-number">${esc(item.number||"")}</span><span class="discovery-tag">${esc(label)}</span><b>${esc(item.title)}</b><small>${esc(item.genre||"Explore original programming")}</small><span class="discovery-cta">EXPLORE THE CHANNEL ↗</span></a>`;
-  };
-  function install(){
-    if (document.querySelector("[data-crtv-discovery]")) return;
-    const channels = cardData();
-    if (!channels.length) return;
-    const hero = document.querySelector(".pluto-hero");
-    if (!hero) return;
-    const byGenre = (test) => channels.filter(c => test((c.genre+" "+c.title).toLowerCase()));
-    const local = byGenre(s => /local|tacoma|community|253|pnw|regional/.test(s));
-    const talk = byGenre(s => /talk|podcast|conversation|show/.test(s));
-    const gaming = byGenre(s => /gaming|game|esport/.test(s));
-    const chosen = [...channels].sort((a,b) => {
-      const av = Number((a.text.match(/([\d,]+)\s*TOTAL VIEWS/i)||[])[1]?.replace(/,/g,"")||0);
-      const bv = Number((b.text.match(/([\d,]+)\s*TOTAL VIEWS/i)||[])[1]?.replace(/,/g,"")||0);
-      return bv-av;
-    });
-    const shelves = [
-      {k:"CR ORIGINALS",title:"The CrowRules Collection",desc:"Original shows, familiar voices and stories that belong to this network.",items:channels.slice(0,4)},
-      {k:"253 SPOTLIGHT",title:"From Tacoma & the Northwest",desc:"Community-first programming rooted in the 253 and the Pacific Northwest.",items:local.length?local:channels.slice(0,3)},
-      {k:"FAN FAVORITES",title:"Most Watched Across the Network",desc:"A discovery shelf ranked from the channel view totals currently shown on the network.",items:chosen.slice(0,4)}
-    ];
-    const section = document.createElement("section");
-    section.className = "discovery-shelf";
-    section.dataset.crtvDiscovery = "true";
-    section.innerHTML = shelves.map((s,i)=>`<div class="discovery-intro"><div><span class="discovery-kicker">${esc(s.k)}</span><h2>${esc(s.title)}</h2><p>${esc(s.desc)}</p></div></div><div class="discovery-grid">${s.items.map((item,j)=>makeCard(item,s.k,i===0&&j===0)).join("")}</div>`).join("") +
-      `<div class="discovery-intro"><div><span class="discovery-kicker">THE NETWORK LAB</span><h2>New channels. New voices.</h2><p>These are the next channel concepts CrowRules TV can grow into as creators and playlists join the network.</p></div></div><div class="discovery-grid">
-      ${[
-        ["CR TRUE STORIES","Documentaries, real-life stories and human experiences.","#27333a"],
-        ["253 SPORTS & PLAY","Local sports, fan culture, highlights and gaming competitions.","#253b34"],
-        ["NORTHWEST OUTDOORS","Washington scenery, road trips, parks and outdoor adventures.","#233b46"],
-        ["THE MIX / RANDOM","Unexpected finds, variety clips, experiments and anything-goes programming.","#3a2b3b"]
-      ].map((x,i)=>`<a class="discovery-card" href="contact.html" style="--card-art:linear-gradient(135deg,${x[2]},#11141c)"><span class="discovery-number">0${i+1}</span><span class="discovery-tag">CHANNEL IDEA · IN DEVELOPMENT</span><b>${x[0]}</b><small>${x[1]}</small><span class="discovery-cta">SUGGEST A CREATOR OR PLAYLIST ↗</span></a>`).join("")}
-      </div><div class="discovery-note"><strong>THE CROWRULES DIFFERENCE:</strong> a creator-first network. Independent YouTube creators keep their original channel, audience and YouTube view attribution. CrowRules TV is an additional discovery and viewing destination — not a replacement for the creator's home channel.</div>`;
-    hero.insertAdjacentElement("afterend", section);
-  }
-  const observer = new MutationObserver(() => { if (document.body.dataset.page==="home") install(); });
-  observer.observe(root,{childList:true,subtree:true});
-  install();
-  window.addEventListener("load",install,{once:true});
+/* CrowRules TV — Public Network Experience Integration. Mission Control is the source of truth. */
+(function(){
+"use strict";
+if(document.body.dataset.page!=="home")return;
+var root=document.getElementById("app");if(!root)return;
+var esc=function(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});};
+var safe=function(v){try{var u=new URL(String(v||""),location.href);return u.protocol==="https:"||u.protocol==="http:"?u.href:"";}catch(e){return "";}};
+var image=function(v){var u=safe(v);return u?'background-image:linear-gradient(0deg,#08090df2,transparent 78%),url("'+esc(u)+'")':"background-image:linear-gradient(135deg,#34232b,#10141c)";};
+var subscribe=function(v){var u=safe(v);if(!u)return "";try{var x=new URL(u);if(!/(^|\.)youtube\.com$/i.test(x.hostname)&&x.hostname!=="youtu.be")return "";x.searchParams.set("sub_confirmation","1");return x.href;}catch(e){return "";}};
+var client=null,realtime=null,busy=false,timer=null,lastSignature="";
+function makeCard(item,label){
+var href=safe(item.href)||"live.html",external=/^https?:\/\//i.test(href),sub=subscribe(item.youtube_channel_url);
+return '<article class="discovery-card network-live-card" style="'+image(item.image_url)+'"><span class="discovery-tag">'+esc(label)+'</span><b>'+esc(item.title||"CrowRules TV")+'</b><small>'+esc(item.description||item.genre||"Discover programming across the network.")+'</small><span class="network-card-actions"><a href="'+esc(href)+'" '+(external?'target="_blank" rel="noopener noreferrer"':"")+'>'+esc(item.cta||"EXPLORE")+' ↗</a>'+(sub?'<a class="network-subscribe" href="'+esc(sub)+'" target="_blank" rel="noopener noreferrer">SUBSCRIBE TO CREATOR ↗</a>':"")+'</span></article>';
+}
+function resolveItem(row,m){
+var key=String(row.item_key||""),found=null,override=row.title_override||"",img=safe(row.image_url);
+if(row.item_type==="channel"){found=m.channels.get(key);if(!found)return null;return {title:override||found.name,description:row.description_override||found.description,image_url:img||found.artwork_url,href:"channel.html?id="+encodeURIComponent(found.id),label:"CHANNEL"};}
+if(row.item_type==="program"){found=m.programs.get(key);if(!found)return null;return {title:override||found.title,description:row.description_override||found.description,image_url:img,video_id:found.video_id,href:found.video_id?"https://www.youtube.com/watch?v="+encodeURIComponent(found.video_id):"on-demand.html",label:"FEATURED PROGRAM"};}
+if(row.item_type==="creator"){found=m.creatorsById.get(key)||m.creatorsBySlug.get(key);if(!found||found.approval_status!=="approved"||!found.is_published)return null;return {title:override||found.display_name,description:row.description_override||found.bio,image_url:img||found.cover_url||found.avatar_url,youtube_channel_url:found.youtube_channel_url,href:found.youtube_channel_url||found.website_url||"contact.html",label:"APPROVED CREATOR"};}
+if(row.item_type==="event"){found=m.events.get(key);if(!found)return null;return {title:override||found.title,description:row.description_override||found.description,image_url:img||found.image_url,href:found.destination_url||"guide.html",label:"NETWORK EVENT",cta:"VIEW EVENT"};}
+if(row.item_type==="external"){var url=safe(key);if(!url)return null;return {title:override||key,description:row.description_override||"",image_url:img,href:url,label:"NETWORK PICK"};}
+return null;
+}
+function render(shelves,items,m){
+var markup=shelves.map(function(s){
+var rows=(items.get(s.id)||[]).map(function(i){return resolveItem(i,m);}).filter(Boolean);
+if(!rows.length)return "";
+var cards=rows.map(function(i){return makeCard(i,s.shelf_type==="spotlight"?"RAVEN SPOTLIGHT":(i.label||s.title));}).join("");
+return '<section class="network-editorial-shelf" data-network-shelf="'+esc(s.slug)+'"><div class="discovery-intro"><div><span class="discovery-kicker">'+(s.shelf_type==="spotlight"?"RAVEN SPOTLIGHT":"CROWRULES TV · EDITORIAL")+'</span><h2>'+esc(s.title)+'</h2>'+(s.subtitle?'<p>'+esc(s.subtitle)+'</p>':"")+'</div></div><div class="discovery-grid">'+cards+'</div></section>';
+}).join("");
+var creators=(m.creators||[]).filter(function(c){return c.is_published&&c.approval_status==="approved";});
+var hasSpotlight=shelves.some(function(s){return s.slug==="raven-spotlight"&&(items.get(s.id)||[]).some(function(i){return i.item_type==="creator";});});
+if(creators.length&&!hasSpotlight){
+markup+='<section class="network-editorial-shelf" data-network-creators><div class="discovery-intro"><div><span class="discovery-kicker">THE PEOPLE BEHIND THE PROGRAMMING</span><h2>Meet the Creators</h2><p>Discover the independent creators and channels that make up CrowRules TV.</p></div></div><div class="discovery-grid">'+creators.slice(0,12).map(function(c){return makeCard({title:c.display_name,description:c.bio||"An approved CrowRules TV creator.",image_url:c.cover_url||c.avatar_url,href:c.youtube_channel_url||c.website_url||"contact.html",youtube_channel_url:c.youtube_channel_url,cta:"VISIT CREATOR"},"APPROVED CREATOR");}).join("")+'</div></section>';
+}
+return markup;
+}
+async function load(){
+if(busy)return;var cfg=window.CR_SUPABASE_CONFIG||{};if(!window.supabase||!cfg.url||!cfg.anonKey)return;
+client=client||(window.crtvGetSupabaseClient&&window.crtvGetSupabaseClient());if(!client)return;busy=true;
+try{
+var stamp=new Date().toISOString();
+var results=await Promise.all([
+client.from("crtv_editorial_shelves").select("id,slug,title,subtitle,shelf_type,display_order,starts_at,ends_at").eq("is_published",true).or("starts_at.is.null,starts_at.lte."+stamp).or("ends_at.is.null,ends_at.gt."+stamp).order("display_order").order("created_at"),
+client.from("crtv_creator_profiles").select("id,slug,display_name,bio,avatar_url,cover_url,website_url,youtube_channel_url,approval_status,is_published").eq("approval_status","approved").eq("is_published",true).order("display_name").limit(100),
+client.from("crtv_network_events").select("id,title,description,image_url,destination_url,status,starts_at").eq("is_published",true).in("status",["scheduled","live"]).gte("starts_at",stamp).order("starts_at").limit(100)
+]);
+results.forEach(function(r){if(r.error)throw r.error;});
+var shelves=results[0].data||[],creators=results[1].data||[],events=results[2].data||[],shelfIds=shelves.map(function(s){return s.id;});
+var itemResult=shelfIds.length?await client.from("crtv_editorial_shelf_items").select("id,shelf_id,item_type,item_key,title_override,description_override,image_url,display_order,is_visible,starts_at,ends_at").in("shelf_id",shelfIds).eq("is_visible",true).or("starts_at.is.null,starts_at.lte."+stamp).or("ends_at.is.null,ends_at.gt."+stamp).order("display_order"):{data:[],error:null};
+if(itemResult.error)throw itemResult.error;
+var rows=itemResult.data||[],items=new Map();rows.forEach(function(i){if(!items.has(i.shelf_id))items.set(i.shelf_id,[]);items.get(i.shelf_id).push(i);});
+var ids=function(type){return Array.from(new Set(rows.filter(function(i){return i.item_type===type;}).map(function(i){return i.item_key;}));};
+var channelIds=ids("channel"),programIds=ids("program"),eventIds=ids("event");
+var lookups=await Promise.all([
+channelIds.length?client.from("crtv_channels").select("id,name,genre,description,artwork_url").in("id",channelIds):{data:[],error:null},
+programIds.length?client.from("crtv_programs").select("id,title,description,video_id,channel_id").in("id",programIds).eq("is_published",true):{data:[],error:null},
+eventIds.length?client.from("crtv_network_events").select("id,title,description,image_url,destination_url,status,is_published").in("id",eventIds).eq("is_published",true):{data:[],error:null}
+]);
+lookups.forEach(function(r){if(r.error)throw r.error;});
+var map=function(list){return new Map((list||[]).map(function(x){return [x.id,x];}));};
+var creatorsById=map(creators),creatorsBySlug=new Map(creators.map(function(x){return [x.slug,x];}));
+var html=render(shelves,items,{channels:map(lookups[0].data),programs:map(lookups[1].data),events:map((events||[]).concat(lookups[2].data||[])),creators:creators,creatorsById:creatorsById,creatorsBySlug:creatorsBySlug});
+if(html!==lastSignature){lastSignature=html;var hero=root.querySelector(".pluto-hero");if(hero){var mount=root.querySelector("#crtv-mission-control-shelves");if(!mount){mount=document.createElement("div");mount.id="crtv-mission-control-shelves";hero.insertAdjacentElement("afterend",mount);}mount.innerHTML=html;mount.setAttribute("aria-live","polite");}}
+}catch(e){console.warn("CrowRules TV public editorial content could not be refreshed:",e);}finally{busy=false;}
+}
+function schedule(){clearTimeout(timer);timer=setTimeout(load,250);}
+function connect(){
+if(!client||realtime)return;var ch=client.channel("crtv-public-network-editorial");
+["crtv_editorial_shelves","crtv_editorial_shelf_items","crtv_creator_profiles","crtv_network_events","crtv_network_settings"].forEach(function(table){ch=ch.on("postgres_changes",{event:"*",schema:"public",table:table},schedule);});
+realtime=ch.subscribe(function(status){if(status==="SUBSCRIBED")console.info("CrowRules TV editorial live updates connected.");});
+}
+var observer=new MutationObserver(function(){if(root.querySelector(".pluto-hero")&&!root.querySelector("#crtv-mission-control-shelves")){lastSignature="";schedule();}});
+observer.observe(root,{childList:true,subtree:true});
+function boot(){client=window.crtvGetSupabaseClient?window.crtvGetSupabaseClient():null;load().finally(connect);setInterval(function(){if(!document.hidden)load();},30000);}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot,{once:true});else boot();
+window.addEventListener("focus",schedule);document.addEventListener("visibilitychange",function(){if(!document.hidden)schedule();});
 })();
