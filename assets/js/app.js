@@ -301,11 +301,7 @@
           setTimeout(()=>finish([]),15000);
         });
         if(!ids.length)throw new Error("Playlist videos are unavailable.");
-        const cards=await Promise.all(ids.map(async(id,index)=>{
-          let title="";
-          try{const response=await fetch("https://www.youtube.com/oembed?url="+encodeURIComponent("https://www.youtube.com/watch?v="+id)+"&format=json");if(response.ok){const meta=await response.json();title=meta.title||"";}}catch{}
-          return {id,title:title||"Open episode on YouTube",index};
-        }));
+        const cards=ids.map((id,index)=>({id,title:"Episode "+(index+1),index}));
         grid.innerHTML=cards.map(video=>`<a class="guide-video-card" href="https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}&list=${encodeURIComponent(item.playlistId)}" target="_blank" rel="noopener"><img src="https://i.ytimg.com/vi/${encodeURIComponent(video.id)}/mqdefault.jpg" alt="" loading="lazy"><span class="guide-video-number">EPISODE ${video.index+1}</span><strong>${esc(video.title)}</strong><small>Watch episode ↗</small></a>`).join("");
       }catch(error){
         mount.remove();
