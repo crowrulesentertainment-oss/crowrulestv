@@ -10,7 +10,7 @@ const channels=()=>window.CR_TV?.channels||[];
 const channelById=id=>channels().find(c=>String(c.id)===String(id));
 const parseKey=key=>{const a=String(key||"").split("|");return {video:(a[0]||"").replace(/^movie:/,""),channel:a[1]||channels()[0]?.id||"tacoma-nights"};};
 const watchUrl=(type,key,title)=>{const raw=String(key||"");if(type==="movie"&&raw.startsWith("movie:url:"))return safeUrl(decodeURIComponent(raw.slice(10)))||"#";const p=parseKey(type==="movie"?raw.replace(/^movie:/,""):raw),params=new URLSearchParams({id:p.channel,video:p.video,title:title||"Saved video"});if(type==="movie")params.set("media","movie");return "channel.html?"+params.toString();};
-let busy=false;
+let busy=false,activeTrackerStop=null;
 async function userNow(){if(!client)return null;const r=await client.auth.getUser();if(r.error)throw r.error;return r.data.user||null;}
 async function saveFavorite(type,key,title){
  const user=await userNow();if(!user)throw new Error("Sign in to save items to your list.");
@@ -96,7 +96,10 @@ function loadYT(){
 }
 async function trackDirectEpisode(){
  if(page!=="channel"||!client)return;
- const frame=document.querySelector("#crtv-channel-iframe[data-direct-video='true']");if(!frame||frame.dataset.progressTracking==="1")return;
+ const frame=document.querySelector("#crtv-channel-iframe[data-direct-video='true']");
+ if(!frame){if(activeTrackerStop){activeTrackerStop();activeTrackerStop=null;}return;}
+ if(frame.dataset.progressTracking==="1")return;
+ if(activeTrackerStop){activeTrackerStop();activeTrackerStop=null;}
  frame.dataset.progressTracking="1";
  try{
   const user=await userNow();if(!user)return;
@@ -109,7 +112,8 @@ async function trackDirectEpisode(){
   const save=async()=>{if(!player||disposed)return;const current=Number(player.getCurrentTime?.()||0),duration=Number(player.getDuration?.()||0);if(current<1||current-lastSaved<8)return;lastSaved=current;try{await persistProgress(user,type,key,title,current,duration);}catch(e){console.warn("CrowRules TV playback progress:",e.message);}};
   const poll=async()=>{if(disposed)return;await save();timer=setTimeout(poll,12000);};
   player=new YT.Player(frame,{events:{onReady:()=>{poll();},onStateChange:e=>{if(e.data===YT.PlayerState.PAUSED||e.data===YT.PlayerState.ENDED)save();}}});
-  const close=()=>{if(timer)clearTimeout(timer);save();disposed=true;};
+  const close=()=>{if(timer)clearTimeout(timer);save();disposed=true;if(activeTrackerStop===close)activeTrackerStop=null;};
+  activeTrackerStop=close;
   window.addEventListener("pagehide",close,{once:true});
  }catch(err){console.warn("[CrowRules TV] Episode progress tracking unavailable:",err);}
 }
