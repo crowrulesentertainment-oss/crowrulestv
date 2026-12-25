@@ -88,9 +88,11 @@ alter table public.crtv_shared_episode_projects enable row level security;
 alter table public.crtv_shared_episode_project_participants enable row level security;
 revoke all on public.crtv_creator_applications,public.crtv_creator_collaboration_requests,public.crtv_shared_episode_projects,public.crtv_shared_episode_project_participants from anon,authenticated;
 grant select,insert on public.crtv_creator_applications to authenticated;
-grant select,insert,update,delete on public.crtv_creator_collaboration_requests to authenticated;
+grant select,insert,delete on public.crtv_creator_collaboration_requests to authenticated;
+grant update(status,response_note,responded_at) on public.crtv_creator_collaboration_requests to authenticated;
 grant select,insert,update,delete on public.crtv_shared_episode_projects to authenticated;
-grant select,insert,update,delete on public.crtv_shared_episode_project_participants to authenticated;
+grant select,insert,delete on public.crtv_shared_episode_project_participants to authenticated;
+grant update(status,responded_at) on public.crtv_shared_episode_project_participants to authenticated;
 
 drop policy if exists "Applicants read their own applications" on public.crtv_creator_applications;
 create policy "Applicants read their own applications" on public.crtv_creator_applications for select to authenticated using(user_id=(select auth.uid()));
