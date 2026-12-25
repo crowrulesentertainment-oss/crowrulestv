@@ -36,9 +36,10 @@ function guest(el){
  el.innerHTML='<div class="pvd-heading"><div><span class="pvd-kicker">CROWRULES TV · PERSONALIZED 2.0</span><h2>Your watch space, <em>your way.</em></h2><p>Continue individual episodes, save movies and episodes, track progress, and discover more across the network.</p></div><a class="pvd-signin" href="membership.html">SIGN IN / JOIN FREE ↗</a></div><div class="pvd-guest-note"><span>✦</span><div><b>Your personal network library.</b><small>Sign in with your free CROW membership to keep your saved items and watch progress with you.</small></div></div>';
 }
 function itemCard(item,kind){
- const isVideo=kind==="episode"||kind==="movie";
- const href=isVideo?watchUrl(kind,item.item_key,item.title):(kind==="channel"?"channel.html?id="+encodeURIComponent(item.id||item.item_key):safeUrl(item.url)||"#");
- const videoId=isVideo?parseKey(item.item_key).video:"";const art=isVideo&&/^[A-Za-z0-9_-]{11}$/.test(videoId)?"https://i.ytimg.com/vi/"+encodeURIComponent(videoId)+"/mqdefault.jpg":(item.channel?.art||"");
+ const resumeType=kind==="recent"?(item.content_type||"episode"):kind;
+ const isVideo=kind==="episode"||kind==="movie"||(kind==="recent"&&["episode","movie"].includes(resumeType));
+ const href=isVideo?watchUrl(resumeType,kind==="recent"?item.content_key:item.item_key,item.title):(kind==="channel"?"channel.html?id="+encodeURIComponent(item.channel?.id||item.item_key):safeUrl(item.url)||"#");
+ const videoId=isVideo?parseKey(kind==="recent"?item.content_key:item.item_key).video:"";const art=isVideo&&/^[A-Za-z0-9_-]{11}$/.test(videoId)?"https://i.ytimg.com/vi/"+encodeURIComponent(videoId)+"/mqdefault.jpg":(item.channel?.art||"");
  const title=item.title||item.channel?.name||"Saved item";
  const percent=item.percent?'<div class="pvd-progress"><i style="width:'+Math.min(100,item.percent)+'%"></i></div><small>'+Math.round(item.percent)+'% watched</small>':"";
  return '<article class="pvd-card"><a class="pvd-art" href="'+esc(href)+'"'+(art?' style="--pvd-art:url(&quot;'+esc(art)+'&quot;)"':'')+'><span>'+esc(kind==="movie"?"SAVED MOVIE":kind==="episode"?"SAVED EPISODE":kind==="recent"?"CONTINUE WATCHING":"SAVED CHANNEL")+'</span><b>▶</b></a><div class="pvd-card-copy"><strong>'+esc(title)+'</strong><small>'+esc(item.channel?.name||item.subtitle||"CrowRules TV")+'</small>'+percent+'<div class="pvd-card-actions"><a href="'+esc(href)+'">'+(kind==="recent"?"RESUME":"OPEN")+' ↗</a>'+(item.favoriteId?'<button type="button" data-pvd-remove="'+esc(item.favoriteId)+'">REMOVE</button>':"")+'</div></div></article>';
