@@ -1,7 +1,7 @@
 /* CrowRules TV Community Experience 2.0 — free member voting and CrowPass. */
 (function(){
 "use strict";
-var client=null,esc=function(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});};
+var client=null,crowpassBusy=false,esc=function(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});};
 var safeClient=function(){return client||(client=window.crtvGetSupabaseClient&&window.crtvGetSupabaseClient());};
 var homeBusy=false,homeTimer=null;
 function style(){
@@ -42,22 +42,24 @@ async function loadHomePoll(){
  }catch(e){console.warn("[CrowRules TV] Community poll unavailable:",e);}finally{homeBusy=false;}
 }
 function renderCrowPass(){
- var host=document.getElementById("membership-app"),dashboard=host&&host.querySelector(".member-dashboard"),db=safeClient();if(!dashboard||!db||dashboard.querySelector("#crtv-crowpass"))return;
+ var host=document.getElementById("membership-app"),dashboard=host&&host.querySelector(".member-dashboard"),db=safeClient();if(!dashboard||!db||crowpassBusy||dashboard.querySelector("#crtv-crowpass"))return;
+ crowpassBusy=true;
  db.auth.getUser().then(async function(auth){
-  var user=auth.data&&auth.data.user;if(!user)return;
+  var user=auth.data&&auth.data.user;if(!user){crowpassBusy=false;return;}
   var [catalog,awards]=await Promise.all([
    db.from("crtv_crowpass_achievements").select("id,code,name,description,icon,points").eq("is_active",true).order("points"),
    db.from("crtv_member_achievements").select("id,achievement_id,awarded_at,note").eq("user_id",user.id).order("awarded_at",{ascending:false})
   ]);
-  if(catalog.error||awards.error){console.warn("[CrowRules TV] CrowPass could not load:",catalog.error||awards.error);return;}
+  if(catalog.error||awards.error){console.warn("[CrowRules TV] CrowPass could not load:",catalog.error||awards.error);crowpassBusy=false;return;}
   var earned=new Map((awards.data||[]).map(function(a){return [a.achievement_id,a];})),total=(catalog.data||[]).reduce(function(n,a){return n+(earned.has(a.id)?Number(a.points)||0:0);},0);
   var section=document.createElement("section");section.id="crtv-crowpass";section.className="crtv-community-card";section.innerHTML='<div class="crtv-community-kicker">FREE MEMBER RECOGNITION</div><h2>My CrowPass</h2><p>Your participation and community contributions earn recognition. CrowPass is free and is not a paid membership tier.</p><div class="crtv-crowpass-points">'+total+' <span style="font:600 11px DM Sans,sans-serif;color:#b6c0c8">CROWPASS POINTS</span></div><div class="crtv-crowpass-grid">'+(catalog.data||[]).map(function(a){var got=earned.get(a.id);return '<article class="crtv-crowpass-badge '+(got?"earned":"")+'"><div class="icon">'+esc(a.icon||"🪶")+'</div><b>'+esc(a.name)+'</b><small>'+esc(a.description||"CrowRules TV community achievement.")+'</small><small style="margin-top:7px">'+(got?"EARNED · "+new Date(got.awarded_at).toLocaleDateString():Number(a.points||0)+" POINTS · NOT YET EARNED")+'</small></article>';}).join("")+'</div>';
   var target=dashboard.querySelector(".member-columns");if(target)target.insertAdjacentElement("beforebegin",section);else dashboard.appendChild(section);
- }).catch(function(e){console.warn("[CrowRules TV] CrowPass render failed:",e);});
+  crowpassBusy=false;
+ }).catch(function(e){crowpassBusy=false;console.warn("[CrowRules TV] CrowPass render failed:",e);});
 }
 function boot(){
  style();
- if(document.body.dataset.page==="home"){loadHomePoll();homeTimer=setInterval(loadHomePoll,30000);}
+ if(document.body.dataset.page==="home"){loadHomePoll();homeTimer=setInterval(loadHomePoll,30000);var homeRoot=document.getElementById("app");if(homeRoot){var homeObserver=new MutationObserver(function(){if(homeRoot.querySelector(".pluto-hero"))loadHomePoll();});homeObserver.observe(homeRoot,{childList:true,subtree:true});}}
  if(document.body.dataset.page==="membership"){
   var observer=new MutationObserver(function(){renderCrowPass();});
   var host=document.getElementById("membership-app");if(host){observer.observe(host,{childList:true,subtree:true});renderCrowPass();}
