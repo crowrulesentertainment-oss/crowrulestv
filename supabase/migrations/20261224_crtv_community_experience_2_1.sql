@@ -254,3 +254,15 @@ begin
 end;$$;
 revoke all on function private.crtv_sync_crowpass_member(uuid) from public,anon,authenticated;
 revoke all on public.tv_public_member_crowpass from public,anon,authenticated;
+
+-- Require an active CrowRules TV membership and an active channel for exploration tracking.
+drop policy if exists "Members record own channel exploration" on public.crtv_member_channel_visits;
+create policy "Members record own channel exploration"
+on public.crtv_member_channel_visits for insert to authenticated
+with check (
+ user_id=(select auth.uid())
+ and exists(select 1 from public.membership_subscriptions s
+  where s.user_id=(select auth.uid()) and s.site_key='tv' and s.status in ('active','trialing'))
+ and exists(select 1 from public.crtv_channels c
+  where c.id=crtv_member_channel_visits.channel_id and c.is_active=true)
+);
