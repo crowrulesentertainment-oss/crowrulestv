@@ -275,3 +275,7 @@ join public.membership_subscriptions s on s.user_id=p.id and s.site_key='tv' and
 join public.crtv_crowpass_achievements a on a.code='first-look' and a.is_active=true
 where not exists(select 1 from public.crtv_member_achievements ma where ma.user_id=p.id and ma.achievement_id=a.id)
 on conflict(user_id,achievement_id) do nothing;
+
+-- Retire the earlier public badge view; the limited leaderboard is the only public badge source.
+alter view public.tv_public_member_crowpass set (security_invoker=true);
+revoke all on public.tv_public_member_crowpass from public,anon,authenticated;
