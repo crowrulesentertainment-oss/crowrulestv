@@ -61,7 +61,7 @@ lookups.forEach(function(r){if(r.error)throw r.error;});
 var map=function(list){return new Map((list||[]).map(function(x){return [x.id,x];}));};
 var creatorsById=map(creators),creatorsBySlug=new Map(creators.map(function(x){return [x.slug,x];}));
 var html=render(shelves,items,{channels:map(lookups[0].data),programs:map(lookups[1].data),events:map((events||[]).concat(lookups[2].data||[])),creators:creators,creatorsById:creatorsById,creatorsBySlug:creatorsBySlug});
-if(html!==lastSignature){lastSignature=html;var hero=root.querySelector(".neo-hero, .pluto-hero");if(hero){var mount=root.querySelector("#crtv-mission-control-shelves");if(!mount){mount=document.createElement("div");mount.id="crtv-mission-control-shelves";hero.insertAdjacentElement("afterend",mount);}mount.innerHTML=html;mount.setAttribute("aria-live","polite");}}
+var hero=root.querySelector(".neo-hero, .pluto-hero");if(hero){var mount=root.querySelector("#crtv-mission-control-shelves");if(!mount){mount=document.createElement("div");mount.id="crtv-mission-control-shelves";hero.insertAdjacentElement("afterend",mount);}if(html!==lastSignature){lastSignature=html;mount.innerHTML=html;}mount.setAttribute("aria-live","polite");}
 }catch(e){console.warn("CrowRules TV public editorial content could not be refreshed:",e);}finally{busy=false;}
 }
 function schedule(){clearTimeout(timer);timer=setTimeout(load,250);}
