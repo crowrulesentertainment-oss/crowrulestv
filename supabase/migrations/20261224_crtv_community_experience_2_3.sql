@@ -187,3 +187,40 @@ grant execute on function private.crtv_get_my_referral_stats_impl() to authentic
 create or replace function public.crtv_get_my_referral_stats() returns jsonb language sql security invoker set search_path='' as $$ select private.crtv_get_my_referral_stats_impl(); $$;
 revoke all on function public.crtv_get_my_referral_stats() from public,anon;
 grant execute on function public.crtv_get_my_referral_stats() to authenticated;
+
+-- Remove the replaced public trigger function after its triggers point at private.
+drop function if exists public.crtv_record_member_activity_streak();
+
+create table if not exists public.crtv_member_streak_checkins (
+ id uuid primary key default gen_random_uuid(),
+ user_id uuid not null references auth.users(id) on delete cascade,
+ checkin_date date not null default (now() at time zone 'UTC')::date,
+ created_at timestamptz not null default now(),
+ unique(user_id,checkin_date)
+);
+alter table public.crtv_member_streak_checkins enable row level security;
+revoke all on public.crtv_member_streak_checkins from anon,authenticated;
+grant select on public.crtv_member_streak_checkins to authenticated;
+drop policy if exists "Members read own checkins" on public.crtv_member_streak_checkins;
+create policy "Members read own checkins" on public.crtv_member_streak_checkins for select to authenticated using ((select auth.uid())=user_id);
+drop trigger if exists crtv_streak_on_daily_checkin on public.crtv_member_streak_checkins;
+create trigger crtv_streak_on_daily_checkin after insert on public.crtv_member_streak_checkins for each row execute function private.crtv_record_member_activity_streak();
+
+create or replace function private.crtv_daily_checkin_impl()
+returns jsonb language plpgsql security definer set search_path=''
+as $$
+declare v_user uuid:=auth.uid(); v_active boolean; v_inserted integer; v_streak integer;
+begin
+ if v_user is null then raise exception 'Sign in to check in.'; end if;
+ select exists(select 1 from public.membership_subscriptions s where s.user_id=v_user and s.site_key='tv' and s.status in ('active','trialing')) into v_active;
+ if not v_active then raise exception 'An active free CrowRules TV membership is required.'; end if;
+ insert into public.crtv_member_streak_checkins(user_id,checkin_date) values(v_user,(now() at time zone 'UTC')::date) on conflict(user_id,checkin_date) do nothing;
+ get diagnostics v_inserted=row_count;
+ select current_streak into v_streak from public.crtv_member_streaks where user_id=v_user;
+ return jsonb_build_object('success',v_inserted=1,'already_checked_in',v_inserted=0,'current_streak',coalesce(v_streak,0),'message',case when v_inserted=1 then 'Daily check-in recorded. Keep your streak going!' else 'You have already checked in today. Come back tomorrow!' end);
+end $$;
+revoke all on function private.crtv_daily_checkin_impl() from public,anon;
+grant execute on function private.crtv_daily_checkin_impl() to authenticated;
+create or replace function public.crtv_daily_checkin() returns jsonb language sql security invoker set search_path='' as $$ select private.crtv_daily_checkin_impl(); $$;
+revoke all on function public.crtv_daily_checkin() from public,anon;
+grant execute on function public.crtv_daily_checkin() to authenticated;
