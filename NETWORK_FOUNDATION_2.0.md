@@ -310,5 +310,6 @@ Community Experience 2.7 gives every approved, published creator a public hub wi
 - `assets/js/creator-hub.js`, `assets/js/creators-directory.js`, `assets/js/creator-hub-admin.js`
 - `assets/js/connections.js` (episode publishing and creator links)
 - `supabase/migrations/20261225060048_crtv_community_experience_2_7_creator_hub.sql`
+- `supabase/migrations/20261225060049_crtv_community_experience_2_7_admin_moderation_grants.sql`
 
 The schema migration was applied to the CrowRules TV Supabase project. JavaScript syntax checks passed. Live signed-in browser testing and GitHub Pages deployment verification remain outstanding.
