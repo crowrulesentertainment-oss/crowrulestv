@@ -57,6 +57,8 @@
       </section>
       <section class="neo-status-strip"><div><i class="live-dot"></i><b>THE SIGNAL IS YOURS</b><small>FREE STREAMING</small></div><span><b data-total-current-viewers>—</b> WATCHING NOW</span><span><b data-total-channel-views>—</b> TOTAL CHANNEL VIEWS</span><small>BORN IN TACOMA. OPEN TO EVERYONE.</small></section>
       <section class="neo-welcome-row"><div><span class="neo-eyebrow">FIND YOUR FREQUENCY</span><h2>Entertainment without<br><em>the gatekeeping.</em></h2></div><p>Jump into live channels, catch up on featured episodes, and meet the creators shaping the CrowRules TV lineup. It's free to watch — and there's room for your voice here.</p></section>
+      <section class="neo-discovery" id="neo-discovery"><div class="neo-discovery-heading"><div><span class="neo-eyebrow">THE NETWORK, YOUR WAY</span><h2>Find your <em>next favorite.</em></h2><p>Search channels, browse genres and jump straight into a show.</p></div><label class="neo-search"><span>⌕</span><input id="neo-channel-search" type="search" placeholder="Search channels, genres or shows…" autocomplete="off" aria-label="Search CrowRules TV"></label></div><div class="neo-filter-row" id="neo-genre-filters"><button class="active" type="button" data-neo-genre="all">ALL CHANNELS</button>${[...new Set(channels.map(c=>c.genre).filter(Boolean))].map(g=>'<button type="button" data-neo-genre="'+esc(g)+'">'+esc(g.toUpperCase())+'</button>').join("")}</div><div class="neo-results" id="neo-channel-results"></div><div class="neo-results-foot"><span id="neo-results-count">${channels.length} CHANNELS</span><a href="live.html">OPEN FULL CHANNEL DIRECTORY ↗</a></div></section>
+      <section class="neo-now-strip"><div><span class="neo-eyebrow">THE LINEUP</span><h2>On now <em>& next.</em></h2><p>See what's currently scheduled across the network.</p></div><div class="neo-now-list">${channels.map(c=>{const p=c.currentProgram;return p?`<a href="${channelUrl(c.id)}"><span>CH ${esc(c.number)}</span><div><b>${esc(c.name)}</b><small>${esc(p.title)}</small></div><i>VIEW ↗</i></a>`:"";}).filter(Boolean).slice(0,5).join("")||'<p class="neo-no-schedule">New programming is being added to the network schedule.</p>'}</div></section>
       ${shelf("Live TV","Pick a channel. Find your next story.",channels)}
       ${episodes.length?`<section class="neo-shelf"><header class="neo-section-head"><div><span class="neo-eyebrow">RECENTLY SCHEDULED</span><h2>Featured Episodes</h2><p>Recent programming from across the network.</p></div><a href="guide.html">OPEN THE GUIDE ↗</a></header><div class="neo-episode-grid">${episodes.map((p,i)=>{const c=channel(p.channel_id);return `<a class="neo-episode-card" href="https://www.youtube.com/watch?v=${encodeURIComponent(p.video_id)}" target="_blank" rel="noopener noreferrer"><div style="background-image:url('https://i.ytimg.com/vi/${encodeURIComponent(p.video_id)}/hqdefault.jpg')"><span>EPISODE ${String(i+1).padStart(2,"0")}</span><b>▶</b></div><strong>${esc(p.title)}</strong><small>${esc(c?.name||"CROWRULES TV")}</small></a>`;}).join("")}</div></section>`:""}
       ${shelf("Continue Watching","Your recently visited channels are right here.",recent)}
@@ -429,7 +431,24 @@
       }
     }
   }
+  function setupHomepageDiscovery(){
+    if(page!=="home")return;
+    const input=$("#neo-channel-search"),filters=$("#neo-genre-filters"),grid=$("#neo-channel-results"),count=$("#neo-results-count");
+    if(!grid||grid.dataset.ready==="true")return;
+    grid.dataset.ready="true";
+    let activeGenre="all";
+    const paint=()=>{
+      const q=(input?.value||"").trim().toLowerCase();
+      const found=(data.channels||[]).filter(c=>(activeGenre==="all"||c.genre===activeGenre)&&(!q||[c.name,c.genre,c.description,c.number,c.currentProgram?.title].join(" ").toLowerCase().includes(q)));
+      grid.innerHTML=found.map(c=>card(c)).join("")||'<div class="neo-empty">No channels found. Try another search or genre.</div>';
+      if(count)count.textContent=found.length+" OF "+(data.channels||[]).length+" CHANNELS";
+    };
+    input?.addEventListener("input",paint);
+    filters?.addEventListener("click",event=>{const button=event.target.closest("[data-neo-genre]");if(!button)return;activeGenre=button.dataset.neoGenre;filters.querySelectorAll("button").forEach(item=>item.classList.toggle("active",item===button));paint();});
+    paint();
+  }
   function enhance(){
+    setupHomepageDiscovery();
     if(page==="guide")loadGuideVideos();
     const favorites=readStore("crtv-favorites",[]);
     const recent=readStore("crtv-recent",[]);
