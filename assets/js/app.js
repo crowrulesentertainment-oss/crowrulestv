@@ -234,10 +234,10 @@
         const mount=document.createElement("div");mount.style.cssText="position:fixed;width:2px;height:2px;left:-10000px;top:-10000px;overflow:hidden";document.body.append(mount);
         let player=null,finished=false,attempts=0,timer=null;
         const finish=ids=>{if(finished)return;finished=true;if(timer)clearTimeout(timer);try{player?.destroy();}catch{}mount.remove();resolve(ids||[]);};
-        timer=setTimeout(()=>finish([]),16000);
-        try{player=new YT.Player(mount,{width:2,height:2,playerVars:{listType:"playlist",list:playlist.id,playsinline:1},events:{
-          onReady:()=>{const poll=()=>{const ids=player?.getPlaylist?.()||[];if(ids.length){finish(ids);return;}if(++attempts>=24){finish([]);return;}setTimeout(poll,450);};poll();},
-          onError:()=>finish([])
+        timer=setTimeout(()=>finish([]),20000);
+        try{player=new YT.Player(mount,{width:2,height:2,playerVars:{playsinline:1},events:{
+          onReady:()=>{try{player.loadPlaylist({list:playlist.id,listType:"playlist",index:0});}catch(error){finish([]);return;}const poll=()=>{const ids=player?.getPlaylist?.()||[];if(ids.length){finish(ids);return;}if(++attempts>=35){finish([]);return;}setTimeout(poll,400);};poll();},
+          onError:event=>{console.warn("CrowRules TV could not read playlist",playlist.title,event.data);finish([]);}
         }});}catch(error){finish([]);}
       });
       const episodeLists=[];
