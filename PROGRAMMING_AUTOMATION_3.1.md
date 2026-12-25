@@ -26,7 +26,7 @@ Community Experience 3.1 connects approved creator episode submissions to CrowRu
 
 - RLS is enabled on both new tables.
 - Network admin/owner roles manage queue and recurring schedules.
-- Public users receive calendar fields only through the curated view; direct anonymous queue-table reads are revoked.
+- Public consumers use the curated invoker view; the underlying queue grants anonymous users only non-identifying schedule columns, and RLS limits rows to scheduled/aired items.
 - Authenticated queue readers receive only the columns needed by the admin workspace; the creator/admin user ID field is not exposed through that grant.
 - The private scheduler function is not executable by anon or authenticated users; the database cron job runs it.
 - Existing channel playlist rotation settings and the existing channel playlist playback order remain the playlist-level rotation mechanism. This milestone adds episode-level rotation for recurring series.
