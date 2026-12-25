@@ -16,7 +16,7 @@ async function loadHomePoll(){
  var root=document.getElementById("app"),hero=root&&root.querySelector(".pluto-hero"),db=safeClient();if(!hero||!db)return;homeBusy=true;
  try{
   var now=new Date().toISOString();
-  var result=await db.from("crtv_community_polls").select("id,question,description,starts_at,ends_at,status,show_results_before_close").eq("is_published",true).eq("status","open").lte("starts_at",now).gt("ends_at",now).order("created_at",{ascending:false}).limit(1).maybeSingle();
+  var result=await db.from("crtv_community_polls").select("id,question,description,starts_at,ends_at,status,show_results_before_close").eq("is_published",true).in("status",["scheduled","open"]).lte("starts_at",now).gt("ends_at",now).order("created_at",{ascending:false}).limit(1).maybeSingle();
   if(result.error)throw result.error;
   var mount=document.getElementById("crtv-community-poll");
   if(!mount){mount=document.createElement("section");mount.id="crtv-community-poll";mount.className="crtv-community";hero.insertAdjacentElement("afterend",mount);}
