@@ -25,7 +25,7 @@ if(live.length)html+='<section class="de-section"><div class="de-heading"><div><
 if(recent.length)html+='<section class="de-section"><div class="de-heading"><div><span>ON THIS DEVICE</span><h2>Recently Visited Channels</h2><p>Quick access to channels you opened on this device.</p></div></div><div class="de-rail">'+recent.map(function(c){return card(c,"RECENTLY VISITED","RETURN TO CHANNEL");}).join("")+'</div></section>';
 if(genres.length)html+='<section class="de-section de-genres"><div class="de-heading"><div><span>FIND YOUR NEXT FAVORITE</span><h2>Explore by Genre</h2><p>Browse the active network lineup by category.</p></div></div><div class="de-genre-tabs" role="group" aria-label="Filter channels by genre"><button type="button" class="active" data-genre="all">ALL CHANNELS</button>'+genres.map(function(g){return '<button type="button" data-genre="'+esc(g)+'">'+esc(g.toUpperCase())+'</button>';}).join("")+'</div><div class="de-genre-results" aria-live="polite">'+active.map(function(c){return card(c,c.genre||"CHANNEL","EXPLORE CHANNEL");}).join("")+'</div></section>';
 var mount=root.querySelector("#crtv-discovery-engine");
-if(!mount){mount=document.createElement("div");mount.id="crtv-discovery-engine";var hero=root.querySelector(".pluto-hero");if(hero)hero.insertAdjacentElement("afterend",mount);}
+if(!mount){mount=document.createElement("div");mount.id="crtv-discovery-engine";var hero=root.querySelector(".neo-hero, .pluto-hero");if(hero)hero.insertAdjacentElement("afterend",mount);}
 if(mount&&html!==lastMarkup){lastMarkup=html;mount.innerHTML=html;bindGenreFilter(active);}
 }
 function bindGenreFilter(active){
@@ -58,7 +58,7 @@ if(!client||realtime)return;
 realtime=client.channel("crtv-discovery-engine").on("postgres_changes",{event:"*",schema:"public",table:"crtv_channels"},schedule).subscribe();
 }
 function boot(){client=window.crtvGetSupabaseClient?window.crtvGetSupabaseClient():null;load().finally(connect);setInterval(load,30000);}
-var observer=new MutationObserver(function(){if(root.querySelector(".pluto-hero")&&!root.querySelector("#crtv-discovery-engine")){lastMarkup="";schedule();}});
+var observer=new MutationObserver(function(){if(root.querySelector(".neo-hero, .pluto-hero")&&!root.querySelector("#crtv-discovery-engine")){lastMarkup="";schedule();}});
 observer.observe(root,{childList:true,subtree:true});
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot,{once:true});else boot();
 window.addEventListener("focus",schedule);document.addEventListener("visibilitychange",function(){if(!document.hidden)schedule();});
