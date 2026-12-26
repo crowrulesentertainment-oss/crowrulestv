@@ -15,7 +15,7 @@ Migration: `supabase/migrations/20261226230000_crtv_public_award_results_aggrega
 - Creates `public.crtv_award_result_totals` with only `season_id`, `category_id`, `nominee_id`, and `vote_count`. It stores no ballot ID, voter ID, or timestamp.
 - Enables RLS and grants browser roles SELECT only. No browser INSERT, UPDATE, or DELETE privilege or policy is added.
 - Makes aggregates visible only when the season is `voting_closed` or `archived`. Adds a narrow public read policy for archived season metadata because the existing season policy did not expose archived seasons.
-- Locks the source vote table while backfilling the aggregate and installing triggers, preventing a write gap.
+- Locks the source vote table while backfilling the aggregate and installing triggers, preventing a write gap. Backfills all seasons so votes cast before migration are counted if an open season closes later; RLS alone controls when totals become visible.
 - Adds a private, trigger-only SECURITY DEFINER function with an empty search path. It uses atomic UPSERT increments and row-locked decrements for vote INSERT, UPDATE, and DELETE.
 - Adds cleanup for season deletion.
 - Replaces `public.crtv_public_award_results` with a SECURITY INVOKER compatibility view over the aggregate table, preserving the existing relation name and four output columns for existing clients.
@@ -28,7 +28,7 @@ Tests:
 ## Validation still required
 
 1. Apply the migration only to an isolated disposable database or approved isolated branch.
-2. Run `supabase test db` and resolve any fixture or assertion failures.
+2. Run `supabase test db` and resolve any fixture or assertion failures. The suite also verifies that a season's pre-existing totals become visible when it later changes from voting_open to voting_closed, and that deleting the last ballot removes its aggregate row.
 3. Run the documented pgbench workload and confirm the reconciliation query returns zero rows.
 4. Confirm anon and authenticated users see only closed/archived totals, while a member can still read only their own vote rows.
 5. Confirm the aggregate table rejects browser writes and the private trigger function cannot be called directly.
