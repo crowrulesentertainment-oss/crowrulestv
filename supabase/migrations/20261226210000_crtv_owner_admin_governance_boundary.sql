@@ -112,7 +112,9 @@ as $
 declare
   v_key text;
   v_action text;
+  v_actor uuid;
 begin
+  select u.id into v_actor from auth.users u where u.id=auth.uid();
   if tg_op='DELETE' then
     v_key:=old.setting_key;
     v_action:='setting_delete';
@@ -120,7 +122,7 @@ begin
     v_key:=new.setting_key;
     v_action:='setting_update';
     new.updated_at:=now();
-    new.updated_by:=auth.uid();
+    new.updated_by:=v_actor;
   else
     v_key:=new.setting_key;
     v_action:='setting_insert';
@@ -128,7 +130,7 @@ begin
     new.updated_by:=auth.uid();
   end if;
   insert into public.crtv_network_governance_audit(actor_user_id,action,outcome,details)
-  values(auth.uid(),v_action,'success',jsonb_build_object('setting_key',v_key));
+  values(v_actor,v_action,'success',jsonb_build_object('setting_key',v_key));
   if tg_op='DELETE' then return old; else return new; end if;
 end $;
 revoke all on function private.crtv_audit_governance_setting_change() from public,anon,authenticated;
