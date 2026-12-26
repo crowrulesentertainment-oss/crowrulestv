@@ -1,9 +1,10 @@
 -- CrowRules TV owner/admin governance boundary tests.
 -- Run with: supabase test db
 begin;
-select plan(19);
+select plan(20);
 
 select ok(not has_function_privilege('anon','private.crtv_is_network_owner()','execute'), 'anonymous clients cannot execute the owner authorization helper');
+select ok(not has_function_privilege('anon','public.crtv_increment_channel_view_total()','execute'), 'anonymous clients cannot invoke the trigger-only channel view counter');
 select ok(not has_table_privilege('anon','public.crtv_network_governance','select'),
   'anonymous clients cannot read governance settings');
 select ok(has_table_privilege('authenticated','public.crtv_network_governance','select'),
