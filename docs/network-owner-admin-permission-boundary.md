@@ -133,3 +133,60 @@ The implementation branch now contains a **foundation**, not a completed product
 The current migration deliberately does **not** rewrite existing operational policies. The existing shared operational access therefore remains as it was. The new governance table is separately owner-only, but this checkpoint does not yet prove that every existing governance capability is owner-only.
 
 No Supabase database has been modified. The pgTAP suite has been committed but has not been executed because no isolated database has been provisioned. Production remains untouched.
+
+## Repository security audit and implementation — 2026-12-26
+
+### RLS policy inventory
+
+The repository scan found role-gated policies across these operational areas. The existing operational contract is intentionally retained: both `network_admin` and `network_owner` can perform ordinary network operations, while only the owner can manage network governance and administrator appointments.
+
+- Core broadcast configuration: channels, programs, playout schedules, channel playlists, originating YouTube accounts, hero banners, channel fallbacks, broadcast events, incidents, output readiness, health samples, and viewer analytics.
+- Network/editorial foundation: network settings, editorial shelves/items, creator profiles, network events, community polls/options, CrowPass achievements and member-award administration.
+- CrowPass/community: challenges, rewards/redemptions, Hall of Fame, creator supporter clubs, creator updates, discussions/comments, and award seasons/categories/nominees.
+- Creator/production operations: creator applications, collaboration requests, shared projects/participants, production tasks/documents, guest sessions, episode submissions, contribution ledger, release pipeline, QC checks/verifications, programming queue/series schedules, programming recommendations and premiere promotions.
+- Member-scoped policies remain separate: own membership/profile, votes, referrals, collectibles, follows, club membership, creator engagement, and project collaborator access.
+
+Public read policies and collaborator/member-specific policies are not replaced by the owner boundary. Operational policies that combine the two trusted roles remain operational by design; they are not intended to provide governance authority.
+
+### Privileged routines reviewed
+
+The static review identified the following classes:
+
+- Administrator-facing routines: `crtv_admin_review_creator_application`, `crtv_admin_schedule_approved_episode`, `private.crtv_award_hall_of_fame_entry`, `private.crtv_capture_creator_performance`, and `public.crtv_admin_refresh_intelligent_programming`. The new RPC-hardening migration reasserts the trusted-role checks on these entry points using `private.crtv_is_network_admin()` where the full routine is replaced. Both trusted network roles retain the intended operational review, scheduling, Hall of Fame, and performance actions.
+- Scheduled/service routines: `private.crtv_process_programming_queue` and `public.crtv_scan_broadcast_incidents` are revoked from browser roles and granted to the trusted service/cron execution path. They are not browser-callable administrator controls.
+- Trigger-only SECURITY DEFINER routines for QC, notifications, CrowPass, challenges, activity/referrals, and creator appreciation are intended to run through their database triggers. The reviewed migrations revoke direct execution from browser roles on these trigger functions.
+- User-scoped SECURITY DEFINER workflows (free membership enrollment, reward redemption, certificate issuance, creator appreciation, referrals, creator engagement) derive the acting user from `auth.uid()` and enforce self/member/creator ownership checks rather than granting network-admin authority.
+- Public presence RPCs `crtv_site_live_visitor_heartbeat` and `crtv_site_live_visitor_snapshot` are intentionally callable by anonymous viewers for the live-visitor feature. They are not role-management functions. The heartbeat accepts a caller-supplied anonymous visitor UUID and page path, so it should be treated as public telemetry, not identity-verified attendance.
+- Broadcast health capture is a trigger function without SECURITY DEFINER; worker writes are service-role operations.
+
+### Owner-only role management
+
+Added `supabase/functions/crtv-manage-network-admin/index.ts`:
+
+- Verifies the caller through Supabase Auth and requires trusted `app_metadata.role = network_owner`.
+- Uses the service-role key only inside the Edge Function environment, never in browser code.
+- Supports grant/revoke of `network_admin` for an existing Auth user ID.
+- Rejects owner-account changes, self-removal, and ownership transfer through this endpoint.
+- Writes successful and failed role-change outcomes to the owner-readable governance audit table.
+- Ownership transfer/recovery is intentionally not included; it requires a separate last-owner-safe workflow.
+
+Mission Control now exposes administrator appointment controls only in the owner governance panel. The form accepts an existing Supabase Auth user UUID and invokes the Edge Function. Ordinary network administrators retain the normal operational dashboard and see an owner-controlled governance notice.
+
+### Changes committed in this implementation checkpoint
+
+- `20261226210000_crtv_owner_admin_governance_boundary.sql`: trusted helper functions, owner-only governance settings/audit storage, browser audit-write denial, and trusted service-role audit grants.
+- `20261226220000_crtv_admin_rpc_authorization_hardening.sql`: reasserts trusted role authorization in administrator-facing RPCs, including creator application review, approved-episode scheduling, Hall of Fame awards, creator performance capture, and intelligent-programming refresh.
+- `supabase/functions/crtv-manage-network-admin/index.ts`: owner-only Auth Admin workflow for network administrator appointments.
+- `admin/index.html` and `assets/js/admin.js`: role distinction, owner governance view, administrator appointment form, and audit display.
+- `supabase/tests/crtv_owner_admin_boundary_test.sql`: pgTAP assertions for trusted app-metadata roles, owner-only governance access, admin RPC authorization, and rejection of user-metadata spoofing.
+
+### Validation gates still open
+
+1. Run the migrations and pgTAP suite in an isolated Supabase environment. The suite is committed but has not been executed.
+2. Deploy the Edge Function to an isolated project and test owner grant/revoke, administrator denial, unknown user, owner-target rejection, self-removal rejection, audit-write failure, and Auth Admin API failure.
+3. Compare the live `pg_policies`, function ACLs, triggers, and scheduled jobs against the repository migration inventory. The repository cannot prove that the linked database has no manual or historical policy drift.
+4. Test both roles in Mission Control and confirm public/member/collaborator paths remain unchanged.
+5. Run Supabase security advisors and inspect all grants, including default privileges, before production approval.
+6. Design and separately test ownership transfer/recovery, including the last-owner invariant.
+
+**Status:** This is still an implementation checkpoint, not production-ready authorization. No migration has been applied, no Edge Function deployed, no Auth user role changed, and no production database touched. The PR must remain draft and unmerged until all isolated validation gates pass.
