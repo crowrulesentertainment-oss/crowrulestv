@@ -118,8 +118,8 @@ select is_empty(
 );
 select is(
  (select count(*)::integer from public.crtv_public_award_results),
- 2,
- 'authenticated members can read only the closed and archived aggregates'
+ 3,
+ 'authenticated members can read only the closed, archived, and newly closed aggregates'
 );
 reset role;
 
