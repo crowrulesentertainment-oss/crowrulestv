@@ -127,7 +127,7 @@ begin
     v_key:=new.setting_key;
     v_action:='setting_insert';
     new.updated_at:=now();
-    new.updated_by:=auth.uid();
+    new.updated_by:=v_actor;
   end if;
   insert into public.crtv_network_governance_audit(actor_user_id,action,outcome,details)
   values(v_actor,v_action,'success',jsonb_build_object('setting_key',v_key));
