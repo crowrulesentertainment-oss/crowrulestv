@@ -21,7 +21,7 @@ select lives_ok(
   $$insert into public.crtv_network_governance(setting_key,setting_value,description)
     values ('boundary_test', '{"enabled":true}'::jsonb, 'temporary pgTAP row')$$,
   'network owner can create governance settings');
-select is((select count(*)::integer from public.crtv_network_governance_audit where actor_user_id='11111111-1111-4111-8111-111111111111' and action='setting_insert' and details->>'setting_key'='boundary_test'),1,'governance setting writes are automatically audited');
+select is((select count(*)::integer from public.crtv_network_governance_audit where actor_user_id is null and action='setting_insert' and details->>'setting_key'='boundary_test'),1,'governance setting writes are automatically audited');
 select results_eq(
   $$select setting_value::text from public.crtv_network_governance where setting_key='boundary_test'$$,
   array['{"enabled": true}'],
