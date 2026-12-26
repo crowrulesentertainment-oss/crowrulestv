@@ -174,11 +174,11 @@ Mission Control now exposes administrator appointment controls only in the owner
 
 ### Changes committed in this implementation checkpoint
 
-- `20261226210000_crtv_owner_admin_governance_boundary.sql`: trusted helper functions, owner-only governance settings/audit storage, browser audit-write denial, and trusted service-role audit grants.
+- `20261226210000_crtv_owner_admin_governance_boundary.sql`: trusted helper functions, owner-only governance settings/audit storage, browser audit-write denial, trusted service-role audit grants, and a protected trigger that records setting insert/update/delete events without copying setting values.
 - `20261226220000_crtv_admin_rpc_authorization_hardening.sql`: reasserts trusted role authorization in administrator-facing RPCs, including creator application review, approved-episode scheduling, Hall of Fame awards, creator performance capture, and intelligent-programming refresh.
 - `supabase/functions/crtv-manage-network-admin/index.ts`: owner-only Auth Admin workflow for network administrator appointments.
 - `admin/index.html` and `assets/js/admin.js`: role distinction, owner governance view, administrator appointment form, and audit display.
-- `supabase/tests/crtv_owner_admin_boundary_test.sql`: pgTAP assertions for trusted app-metadata roles, owner-only governance access, admin RPC authorization, and rejection of user-metadata spoofing.
+- `supabase/tests/crtv_owner_admin_boundary_test.sql`: 19 planned pgTAP assertions for private-schema isolation, trusted app-metadata roles, owner-only governance access, automatic setting audit, admin RPC authorization, and rejection of user-metadata spoofing.
 
 ### Validation gates still open
 
