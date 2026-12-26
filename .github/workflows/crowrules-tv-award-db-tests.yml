@@ -1,0 +1,137 @@
+name: CrowRules TV isolated award database tests
+
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/tests/**"
+      - ".github/workflows/crowrules-tv-award-db-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/tests/**"
+      - ".github/workflows/crowrules-tv-award-db-tests.yml"
+
+jobs:
+  isolated-award-db-tests:
+    name: Disposable PostgreSQL, pgTAP and concurrency
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: crowrules_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d crowrules_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/crowrules_test
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: test-only-password
+      PGDATABASE: crowrules_test
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL client and pgTAP extension
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-16 postgresql-16-pgtap
+
+      - name: Prepare isolated Supabase-compatible auth roles
+        run: |
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create schema auth;
+          create table auth.users (
+            id uuid primary key,
+            aud text,
+            role text,
+            email text,
+            raw_app_meta_data jsonb not null default '{}'::jsonb,
+            raw_user_meta_data jsonb not null default '{}'::jsonb
+          );
+          create or replace function auth.uid()
+          returns uuid language sql stable
+          as $$
+            select coalesce(
+              nullif(current_setting('request.jwt.claim.sub', true), '')::uuid,
+              nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'
+            )::uuid
+          $$;
+          create or replace function auth.jwt()
+          returns jsonb language sql stable
+          as $$
+            select coalesce(
+              nullif(current_setting('request.jwt.claims', true), '')::jsonb,
+              '{}'::jsonb
+            )
+          $$;
+          grant usage on schema auth to anon, authenticated;
+          grant execute on function auth.uid() to anon, authenticated;
+          grant execute on function auth.jwt() to anon, authenticated;
+          create extension pgtap;
+          SQL
+
+      - name: Install schema-only legacy award fixture
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/tests/fixtures/crtv_awards_schema_baseline.sql
+
+      - name: Apply aggregate-only results migration
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226230000_crtv_public_award_results_aggregate.sql
+
+      - name: Run award security and trigger pgTAP suite
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/tests/crtv_public_award_results_test.sql
+
+      - name: Seed disposable concurrency workload
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/tests/fixtures/crtv_awards_concurrency_seed.sql
+
+      - name: Run 16-worker concurrent vote updates
+        run: |
+          pgbench -n -c 16 -j 4 -T 10 \
+            -D season_id=b2000000-0000-4000-8000-000000000001 \
+            -D category_id=b3000000-0000-4000-8000-000000000001 \
+            -D nominee_a=b4000000-0000-4000-8000-000000000001 \
+            -D nominee_b=b4000000-0000-4000-8000-000000000002 \
+            -f supabase/tests/crtv_award_results_concurrency.sql \
+            "$DATABASE_URL"
+
+      - name: Reconcile aggregates against ballots
+        shell: bash
+        run: |
+          set -euo pipefail
+          mismatch="$(psql -X -tA -v ON_ERROR_STOP=1 -c "
+            with expected as (
+              select season_id, category_id, nominee_id, count(*)::bigint as vote_count
+              from public.crtv_award_votes
+              where season_id='b2000000-0000-4000-8000-000000000001'
+              group by season_id, category_id, nominee_id
+            ), actual as (
+              select season_id, category_id, nominee_id, vote_count
+              from public.crtv_award_result_totals
+              where season_id='b2000000-0000-4000-8000-000000000001'
+            )
+            select count(*) from (
+              (select * from expected except select * from actual)
+              union all
+              (select * from actual except select * from expected)
+            ) differences;
+          ")"
+          ballot_count="$(psql -X -tA -v ON_ERROR_STOP=1 -c "select count(*) from public.crtv_award_votes where season_id='b2000000-0000-4000-8000-000000000001'")"
+          total_count="$(psql -X -tA -v ON_ERROR_STOP=1 -c "select coalesce(sum(vote_count),0) from public.crtv_award_result_totals where season_id='b2000000-0000-4000-8000-000000000001'")"
+          negative_count="$(psql -X -tA -v ON_ERROR_STOP=1 -c "select count(*) from public.crtv_award_result_totals where vote_count < 0")"
+          echo "Reconciliation differences: $mismatch"
+          echo "Ballots: $ballot_count; aggregate sum: $total_count"
+          echo "Negative aggregate rows: $negative_count"
+          test "$mismatch" = "0"
+          test "$ballot_count" = "$total_count"
+          test "$negative_count" = "0"
