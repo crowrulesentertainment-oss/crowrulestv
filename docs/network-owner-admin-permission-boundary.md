@@ -119,3 +119,17 @@ Run against an isolated Supabase branch or equivalent disposable project. No pro
 - No change to current owner/admin assignments.
 - No service-role key in frontend code.
 - No production database writes as part of this design.
+
+## Implementation checkpoint — 2026-12-26
+
+The implementation branch now contains a **foundation**, not a completed production permission split:
+
+- `supabase/migrations/20261226210000_crtv_owner_admin_governance_boundary.sql` adds trusted `app_metadata`-only owner/admin helper functions, an owner-only governance settings table, and an owner-readable audit table with no browser insert path.
+- `admin/index.html` and `assets/js/admin.js` display distinct Network Owner / Network Administrator identities. Owners see the protected governance records; administrators see the owner-controlled notice. No client-side role editing or ownership transfer is exposed.
+- `supabase/tests/crtv_owner_admin_boundary_test.sql` adds pgTAP assertions for trusted claims, owner-only reads/writes, and rejection of user-metadata role spoofing.
+
+**Still required before this is a complete boundary:** replace every existing combined `network_admin` / `network_owner` operational policy with the shared admin helper where appropriate; inventory and review all SECURITY DEFINER functions, RPCs, triggers, Edge Functions and alternate permissive policies; implement a trusted server-side administrator appointment / ownership transfer endpoint; and test the full matrix against an isolated database.
+
+The current migration deliberately does **not** rewrite existing operational policies. The existing shared operational access therefore remains as it was. The new governance table is separately owner-only, but this checkpoint does not yet prove that every existing governance capability is owner-only.
+
+No Supabase database has been modified. The pgTAP suite has been committed but has not been executed because no isolated database has been provisioned. Production remains untouched.
