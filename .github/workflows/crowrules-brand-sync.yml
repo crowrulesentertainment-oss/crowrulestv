@@ -28,16 +28,15 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re
-          import sys
 
           CANONICAL = "https://crowrulesentertainment-oss.github.io/crowrulesentertainment/favicon.svg"
           TAG = f'<link rel="icon" type="image/svg+xml" href="{CANONICAL}">'
 
           def is_favicon_tag(tag):
-              match = re.search(r'\\brel\\s*=\\s*(["\\'])(.*?)\\1', tag, re.I)
+              match = re.search(r"""\\brel\\s*=\\s*["']([^"']+)["']""", tag, re.I)
               if not match:
                   return False
-              rel_tokens = {part.lower() for part in match.group(2).split()}
+              rel_tokens = {part.lower() for part in match.group(1).split()}
               return "icon" in rel_tokens or "shortcut" in rel_tokens
 
           changed = []
@@ -58,7 +57,6 @@ jobs:
               if favicon_matches:
                   first = favicon_matches[0]
                   updated = original[:first.start()] + TAG + original[first.end():]
-                  # Remove any duplicate favicon links, retaining unrelated icons.
                   for match in reversed(favicon_matches[1:]):
                       updated = updated[:match.start()] + updated[match.end():]
               elif re.search(r"</head\\s*>", original, re.I):
