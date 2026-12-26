@@ -16,7 +16,7 @@ Migration: `supabase/migrations/20261226230000_crtv_public_award_results_aggrega
 - Enables RLS and grants browser roles SELECT only. No browser INSERT, UPDATE, or DELETE privilege or policy is added.
 - Makes aggregates visible only when the season is `voting_closed` or `archived`. Adds a narrow public read policy for archived season metadata because the existing season policy did not expose archived seasons.
 - Locks the source vote table while backfilling the aggregate and installing triggers, preventing a write gap. Backfills all seasons so votes cast before migration are counted if an open season closes later; RLS alone controls when totals become visible.
-- Adds a private, trigger-only SECURITY DEFINER function with an empty search path. It uses atomic UPSERT increments and row-locked decrements for vote INSERT, UPDATE, and DELETE.
+- Adds a private, trigger-only SECURITY DEFINER function with an empty search path. It uses atomic UPSERT increments and row-locked decrements for vote INSERT, UPDATE, and DELETE. When a vote moves between nominees, existing aggregate keys are locked in deterministic key order to reduce opposite-direction update deadlocks.
 - Adds cleanup for season deletion.
 - Replaces `public.crtv_public_award_results` with a SECURITY INVOKER compatibility view over the aggregate table, preserving the existing relation name and four output columns for existing clients.
 - Does not change the ballot table's existing RLS or its member-only self-read policy.
@@ -27,13 +27,14 @@ Tests:
 
 ## Validation still required
 
-1. Apply the migration only to an isolated disposable database or approved isolated branch.
-2. Run `supabase test db` and resolve any fixture or assertion failures. The suite also verifies that a season's pre-existing totals become visible when it later changes from voting_open to voting_closed, and that deleting the last ballot removes its aggregate row.
-3. Run the documented pgbench workload and confirm the reconciliation query returns zero rows.
-4. Confirm anon and authenticated users see only closed/archived totals, while a member can still read only their own vote rows.
-5. Confirm the aggregate table rejects browser writes and the private trigger function cannot be called directly.
-6. Run Supabase security advisors and verify the original SECURITY DEFINER view finding is gone.
-7. Compare the final migration with the live catalog before any production approval.
+1. Build an isolated schema-only baseline containing the existing award tables first. These legacy award tables and their original policies are present in the live catalog but are not created by this repository's checked-in migrations, so a clean `supabase db reset` from this repo alone will fail the migration's fail-closed precondition. Do not copy production ballot data into the test database.
+2. Apply the migration only to that isolated disposable database or approved isolated branch.
+3. Run `supabase test db` and resolve any fixture or assertion failures. The suite also verifies that a season's pre-existing totals become visible when it later changes from voting_open to voting_closed, and that deleting the last ballot removes its aggregate row.
+4. Run the documented pgbench workload and confirm the reconciliation query returns zero rows.
+5. Confirm anon and authenticated users see only closed/archived totals, while a member can still read only their own vote rows.
+6. Confirm the aggregate table rejects browser writes and the private trigger function cannot be called directly.
+7. Run Supabase security advisors and verify the original SECURITY DEFINER view finding is gone.
+8. Compare the final migration with the live catalog before any production approval.
 
 ## Scope and release status
 
