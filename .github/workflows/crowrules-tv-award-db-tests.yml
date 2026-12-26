@@ -1,0 +1,142 @@
+name: CrowRules TV isolated award database tests
+
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/tests/**"
+      - ".github/workflows/crowrules-tv-award-db-tests.yml"
+      - ".github/docker/postgres-pgtap.Dockerfile"
+  push:
+    branches: [main]
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/tests/**"
+      - ".github/workflows/crowrules-tv-award-db-tests.yml"
+      - ".github/docker/postgres-pgtap.Dockerfile"
+
+jobs:
+  isolated-award-db-tests:
+    name: Disposable PostgreSQL, pgTAP and concurrency
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+
+      - name: Build disposable PostgreSQL test image
+        run: docker build -f .github/docker/postgres-pgtap.Dockerfile -t crowrules-pgtap:16 .
+
+      - name: Start disposable database
+        run: |
+          docker run -d --name crowrules-pgtap \
+            -e POSTGRES_USER=postgres \
+            -e POSTGRES_PASSWORD=test-only-password \
+            -e POSTGRES_DB=crowrules_test \
+            -v "$GITHUB_WORKSPACE:/workspace:ro" \
+            crowrules-pgtap:16
+          for attempt in $(seq 1 30); do
+            if docker exec crowrules-pgtap pg_isready -U postgres -d crowrules_test; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs crowrules-pgtap
+          exit 1
+
+      - name: Prepare isolated Supabase-compatible auth roles
+        run: |
+          docker exec -i crowrules-pgtap psql -X -U postgres -d crowrules_test -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create schema auth;
+          create table auth.users (
+            id uuid primary key,
+            aud text,
+            role text,
+            email text,
+            raw_app_meta_data jsonb not null default '{}'::jsonb,
+            raw_user_meta_data jsonb not null default '{}'::jsonb
+          );
+          create or replace function auth.uid()
+          returns uuid language sql stable
+          as $$
+            select coalesce(
+              nullif(current_setting('request.jwt.claim.sub', true), '')::uuid,
+              (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')::uuid
+            )
+          $$;
+          create or replace function auth.jwt()
+          returns jsonb language sql stable
+          as $$
+            select coalesce(
+              nullif(current_setting('request.jwt.claims', true), '')::jsonb,
+              '{}'::jsonb
+            )
+          $$;
+          grant usage on schema auth to anon, authenticated;
+          grant execute on function auth.uid() to anon, authenticated;
+          grant execute on function auth.jwt() to anon, authenticated;
+          create extension pgtap;
+          SQL
+
+      - name: Install schema-only legacy award fixture
+        run: docker exec -i crowrules-pgtap psql -X -U postgres -d crowrules_test -v ON_ERROR_STOP=1 < supabase/tests/fixtures/crtv_awards_schema_baseline.sql
+
+      - name: Apply aggregate-only results migration
+        run: docker exec -i crowrules-pgtap psql -X -U postgres -d crowrules_test -v ON_ERROR_STOP=1 < supabase/migrations/20261226230000_crtv_public_award_results_aggregate.sql
+
+      - name: Run award security and trigger pgTAP suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          tap_output="$RUNNER_TEMP/crtv-award-results.tap"
+          docker exec crowrules-pgtap psql -X -U postgres -d crowrules_test -v ON_ERROR_STOP=1 -f /workspace/supabase/tests/crtv_public_award_results_test.sql | tee "$tap_output"
+          if grep -qE '^[[:space:]]*not ok ' "$tap_output"; then
+            echo "pgTAP reported one or more failed assertions."
+            exit 1
+          fi
+          grep -qF '1..21' "$tap_output"
+
+      - name: Seed disposable concurrency workload
+        run: docker exec -i crowrules-pgtap psql -X -U postgres -d crowrules_test -v ON_ERROR_STOP=1 < supabase/tests/fixtures/crtv_awards_concurrency_seed.sql
+
+      - name: Run 16-worker concurrent vote updates
+        run: |
+          docker exec crowrules-pgtap pgbench -n -c 16 -j 4 -T 10 \
+            -f /workspace/supabase/tests/crtv_award_results_concurrency.sql \
+            -U postgres -d crowrules_test
+
+      - name: Reconcile aggregates against ballots
+        shell: bash
+        run: |
+          set -euo pipefail
+          mismatch="$(docker exec crowrules-pgtap psql -X -U postgres -d crowrules_test -tA -v ON_ERROR_STOP=1 -c "
+            with expected as (
+              select season_id, category_id, nominee_id, count(*)::bigint as vote_count
+              from public.crtv_award_votes
+              where season_id='b2000000-0000-4000-8000-000000000001'
+              group by season_id, category_id, nominee_id
+            ), actual as (
+              select season_id, category_id, nominee_id, vote_count
+              from public.crtv_award_result_totals
+              where season_id='b2000000-0000-4000-8000-000000000001'
+            )
+            select count(*) from (
+              (select * from expected except select * from actual)
+              union all
+              (select * from actual except select * from expected)
+            ) differences;
+          ")"
+          ballot_count="$(docker exec crowrules-pgtap psql -X -U postgres -d crowrules_test -tA -c "select count(*) from public.crtv_award_votes where season_id='b2000000-0000-4000-8000-000000000001'")"
+          total_count="$(docker exec crowrules-pgtap psql -X -U postgres -d crowrules_test -tA -c "select coalesce(sum(vote_count),0) from public.crtv_award_result_totals where season_id='b2000000-0000-4000-8000-000000000001'")"
+          negative_count="$(docker exec crowrules-pgtap psql -X -U postgres -d crowrules_test -tA -c "select count(*) from public.crtv_award_result_totals where vote_count < 0")"
+          echo "Reconciliation differences: $mismatch"
+          echo "Ballots: $ballot_count; aggregate sum: $total_count"
+          echo "Negative aggregate rows: $negative_count"
+          test "$mismatch" = "0"
+          test "$ballot_count" = "$total_count"
+          test "$negative_count" = "0"
+
+      - name: Stop disposable database
+        if: always()
+        run: docker rm -f crowrules-pgtap || true
