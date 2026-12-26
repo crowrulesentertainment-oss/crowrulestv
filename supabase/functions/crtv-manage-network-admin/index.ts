@@ -77,7 +77,7 @@ Deno.serve(async (req) => {
   const { data: updated, error: updateError } = await service.auth.admin.updateUserById(target.id, {
     app_metadata: nextMetadata,
   });
-  if (updateError) {
+  if (updateError || !updated.user) {
     await service.from("crtv_network_governance_audit").insert({
       actor_user_id: caller.id, target_user_id: target.id,
       action, outcome: "failed", details: { reason: "auth_admin_update_failed" },
