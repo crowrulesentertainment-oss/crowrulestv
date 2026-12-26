@@ -148,21 +148,9 @@ end
 $$;
 revoke all on function private.crtv_sync_award_result_totals() from public, anon, authenticated;
 
--- A season can be deleted with cascading vote deletes. Remove any remaining
--- aggregate rows after those cascades have completed.
-create or replace function private.crtv_cleanup_award_result_totals_for_season()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  delete from public.crtv_award_result_totals t where t.season_id = old.id;
-  return old;
-end
-$$;
-
-revoke all on function private.crtv_cleanup_award_result_totals_for_season() from public, anon, authenticated;
+-- Season deletion relies on the existing ON DELETE CASCADE from seasons to votes.
+-- Each cascaded vote DELETE updates the aggregate through the vote trigger,
+-- avoiding a competing season-level cleanup trigger.
 
 -- Backfill every season, not just currently closed seasons. This ensures
 -- votes cast before migration are already counted if a season closes later.
