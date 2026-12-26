@@ -166,11 +166,6 @@ after insert or update or delete
 on public.crtv_award_votes
 for each row execute function private.crtv_sync_award_result_totals();
 
-drop trigger if exists crtv_award_seasons_cleanup_result_totals on public.crtv_award_seasons;
-create trigger crtv_award_seasons_cleanup_result_totals
-after delete on public.crtv_award_seasons
-for each row execute function private.crtv_cleanup_award_result_totals_for_season();
-
 -- Preserve the existing API relation and column names for current clients,
 -- but make it a SECURITY INVOKER view over the aggregate-only table.
 drop view public.crtv_public_award_results;
