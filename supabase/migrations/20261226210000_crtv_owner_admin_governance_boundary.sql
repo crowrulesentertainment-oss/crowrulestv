@@ -108,7 +108,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path=''
-as $
+as $$
 declare
   v_key text;
   v_action text;
@@ -132,7 +132,7 @@ begin
   insert into public.crtv_network_governance_audit(actor_user_id,action,outcome,details)
   values(v_actor,v_action,'success',jsonb_build_object('setting_key',v_key));
   if tg_op='DELETE' then return old; else return new; end if;
-end $;
+end $$;
 revoke all on function private.crtv_audit_governance_setting_change() from public,anon,authenticated;
 drop trigger if exists crtv_network_governance_audit_trigger on public.crtv_network_governance;
 create trigger crtv_network_governance_audit_trigger
