@@ -105,6 +105,17 @@ begin
     if (old.season_id, old.category_id, old.nominee_id)
        is distinct from
        (new.season_id, new.category_id, new.nominee_id) then
+      -- Lock both existing aggregate keys in a stable order before moving
+      -- the count. Opposite-direction concurrent moves then take locks in
+      -- the same order instead of deadlocking on A->B versus B->A.
+      perform 1
+      from public.crtv_award_result_totals t
+      where (t.season_id, t.category_id, t.nominee_id)
+              in ((old.season_id, old.category_id, old.nominee_id),
+                  (new.season_id, new.category_id, new.nominee_id))
+      order by t.season_id, t.category_id, t.nominee_id
+      for update;
+
       delete from public.crtv_award_result_totals t
       where t.season_id = old.season_id
         and t.category_id = old.category_id
