@@ -149,6 +149,9 @@ end $$;
 revoke all on function public.crtv_admin_schedule_approved_episode(uuid,text,timestamptz,integer,boolean) from public,anon;
 grant execute on function public.crtv_admin_schedule_approved_episode(uuid,text,timestamptz,integer,boolean) to authenticated;
 
+-- This is a trigger-only SECURITY DEFINER function; browser roles must not invoke it directly.
+revoke all on function public.crtv_increment_channel_view_total() from public,anon,authenticated;
+
 -- Free membership enrollment is self-service but must not be callable by anonymous roles.
 revoke all on function public.crtv_join_free_membership() from public,anon;
 grant execute on function public.crtv_join_free_membership() to authenticated;
