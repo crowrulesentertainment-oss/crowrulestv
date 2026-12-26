@@ -5,8 +5,8 @@
 begin;
 
 create schema if not exists private;
-revoke usage on schema private from anon;
-grant usage on schema private to authenticated;
+revoke usage on schema private from public, anon;
+grant usage on schema private to authenticated, service_role;
 
 create or replace function private.crtv_is_network_owner()
 returns boolean
@@ -100,5 +100,41 @@ comment on table public.crtv_network_governance is
   'Owner-only governance settings. Separate from ordinary editorial/network settings.';
 comment on table public.crtv_network_governance_audit is
   'Owner-readable audit history. No browser/client insert policy; trusted server code must write audit events.';
+
+ 
+-- Record governance setting mutations without copying setting values into the audit log.
+create or replace function private.crtv_audit_governance_setting_change()
+returns trigger
+language plpgsql
+security definer
+set search_path=''
+as $
+declare
+  v_key text;
+  v_action text;
+begin
+  if tg_op='DELETE' then
+    v_key:=old.setting_key;
+    v_action:='setting_delete';
+  elsif tg_op='UPDATE' then
+    v_key:=new.setting_key;
+    v_action:='setting_update';
+    new.updated_at:=now();
+    new.updated_by:=auth.uid();
+  else
+    v_key:=new.setting_key;
+    v_action:='setting_insert';
+    new.updated_at:=now();
+    new.updated_by:=auth.uid();
+  end if;
+  insert into public.crtv_network_governance_audit(actor_user_id,action,outcome,details)
+  values(auth.uid(),v_action,'success',jsonb_build_object('setting_key',v_key));
+  if tg_op='DELETE' then return old; else return new; end if;
+end $;
+revoke all on function private.crtv_audit_governance_setting_change() from public,anon,authenticated;
+drop trigger if exists crtv_network_governance_audit_trigger on public.crtv_network_governance;
+create trigger crtv_network_governance_audit_trigger
+  before insert or update or delete on public.crtv_network_governance
+  for each row execute function private.crtv_audit_governance_setting_change();
 
 commit;
