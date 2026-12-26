@@ -2,7 +2,7 @@
 -- Run only after the aggregate-results migration in an isolated Supabase database:
 --   supabase test db
 begin;
-select plan(18);
+select plan(20);
 
 -- Verify the replacement is a SECURITY INVOKER view over an aggregate-only table.
 select ok(
@@ -92,6 +92,19 @@ select is_empty(
 );
 reset role;
 
+-- Votes from seasons that were open at migration time are still counted.
+-- Closing the season later must reveal the already-maintained aggregate.
+update public.crtv_award_seasons
+set status='voting_closed'
+where id='a2000000-0000-4000-8000-000000000003';
+set local role anon;
+select is(
+ (select vote_count from public.crtv_public_award_results where season_id='a2000000-0000-4000-8000-000000000003'),
+ 1::bigint,
+ 'previously open season results become visible with the correct pre-existing total after closure'
+);
+reset role;
+
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a1000000-0000-4000-8000-000000000001","role":"authenticated","app_metadata":{},"user_metadata":{}}';
 select is(
@@ -146,6 +159,12 @@ select is(
  (select count(*)::integer from public.crtv_award_result_totals where vote_count < 0),
  0,
  'aggregate counts never become negative'
+);
+delete from public.crtv_award_votes where id='a5000000-0000-4000-8000-000000000001';
+select is(
+ (select count(*)::integer from public.crtv_award_result_totals where season_id='a2000000-0000-4000-8000-000000000001' and nominee_id='a4000000-0000-4000-8000-000000000001'),
+ 0,
+ 'aggregate row is removed when the final ballot is deleted'
 );
 
 select * from finish();
