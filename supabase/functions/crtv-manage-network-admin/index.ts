@@ -37,7 +37,11 @@ Deno.serve(async (req) => {
   }
 
   let body: { action?: string; target_user_id?: string };
-  try { body = await req.json(); } catch { return json({ error: "A valid JSON request is required." }, 400); }
+  try {
+    const parsed = await req.json();
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return json({ error: "A JSON object is required." }, 400);
+    body = parsed;
+  } catch { return json({ error: "A valid JSON request is required." }, 400); }
 
   const action = body.action;
   const targetId = String(body.target_user_id || "").trim();
