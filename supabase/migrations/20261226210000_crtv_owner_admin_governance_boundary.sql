@@ -5,8 +5,6 @@
 begin;
 
 create schema if not exists private;
-revoke usage on schema private from public, anon;
-grant usage on schema private to authenticated, service_role;
 
 create or replace function private.crtv_is_network_owner()
 returns boolean
