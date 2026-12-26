@@ -89,6 +89,7 @@ alter table public.crtv_network_governance_audit enable row level security;
 revoke all on public.crtv_network_governance_audit from anon, authenticated;
 grant select on public.crtv_network_governance_audit to authenticated;
 grant select, insert on public.crtv_network_governance_audit to service_role;
+grant usage, select on sequence public.crtv_network_governance_audit_id_seq to service_role;
 
 drop policy if exists "Network owners read governance audit" on public.crtv_network_governance_audit;
 create policy "Network owners read governance audit"
