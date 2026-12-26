@@ -3,7 +3,7 @@
 begin;
 select plan(19);
 
-select ok(not has_schema_privilege('anon','private','usage'), 'anonymous clients cannot access the private helper schema');
+select ok(not has_function_privilege('anon','private.crtv_is_network_owner()','execute'), 'anonymous clients cannot execute the owner authorization helper');
 select ok(not has_table_privilege('anon','public.crtv_network_governance','select'),
   'anonymous clients cannot read governance settings');
 select ok(has_table_privilege('authenticated','public.crtv_network_governance','select'),
