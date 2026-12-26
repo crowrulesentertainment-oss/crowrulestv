@@ -15,10 +15,11 @@ const allowed=user=>Boolean(currentNetworkRole(user));
 const showDashboard=on=>{$("#login-panel").classList.toggle("hidden",on);$("#dashboard").classList.toggle("hidden",!on);};
 function renderNetworkAuthority(user){
  const role=currentNetworkRole(user),owner=role==="network_owner";
- const roleName=$("#crtv-role-name"),roleBanner=$("#crtv-role-banner"),governance=$("#crtv-governance-section"),note=$("#crtv-governance-note");
+ const roleName=$("#crtv-role-name"),roleBanner=$("#crtv-role-banner"),governance=$("#crtv-governance-section"),note=$("#crtv-governance-note"),adminNote=$("#crtv-admin-governance-note");
  if(roleName)roleName.textContent=owner?"NETWORK OWNER":"NETWORK ADMINISTRATOR";
  if(roleBanner)roleBanner.dataset.role=role||"unknown";
  if(governance)governance.classList.toggle("hidden",!owner);
+ if(adminNote)adminNote.classList.toggle("hidden",owner);
  if(note)note.textContent=owner
   ?"Owner-only governance records are visible below. Administrator appointment, removal and ownership transfer remain disabled until the trusted server-side workflow is deployed."
   :"Network governance is owner-controlled. Your administrator access to normal channel, programming, creator, community and broadcast operations remains unchanged.";
