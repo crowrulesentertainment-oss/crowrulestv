@@ -24,6 +24,22 @@ function renderNetworkAuthority(user){
   ?"Owner-only governance records are visible below. Administrator appointment, removal and ownership transfer remain disabled until the trusted server-side workflow is deployed."
   :"Network governance is owner-controlled. Your administrator access to normal channel, programming, creator, community and broadcast operations remains unchanged.";
 }
+async function manageNetworkAdmin(e){
+ e.preventDefault();
+ const message=$("#crtv-governance-action-message"),button=$("#crtv-admin-role-submit");
+ const target=$("#crtv-admin-target-id").value.trim(),action=$("#crtv-admin-role-action").value;
+ if(!target){message.textContent="Enter the target user's Supabase Auth UUID.";return;}
+ button.disabled=true;message.textContent="Applying owner-authorized role change…";
+ try{
+  const {data,error}=await client.functions.invoke("crtv-manage-network-admin",{body:{action,target_user_id:target}});
+  if(error)throw error;
+  if(!data?.ok)throw new Error(data?.error||"Role change did not complete.");
+  message.textContent=data.message+" User: "+data.target_user_id;
+  $("#crtv-admin-role-form").reset();
+  await loadOwnerGovernance();
+ }catch(error){message.textContent=error.message||"Role management request failed.";}
+ finally{button.disabled=false;}
+}
 async function loadOwnerGovernance(){
  const host=$("#crtv-governance-list");if(!host)return;
  host.innerHTML='<p class="muted">Loading owner-only governance records…</p>';
@@ -1085,6 +1101,7 @@ async function init(){
  $("#channels-list")?.addEventListener("change",handleChannelAssetUpload);
  $("#hero-banner-reset")?.addEventListener("click",resetHeroBannerForm);
  $("#crtv-governance-refresh")?.addEventListener("click",loadOwnerGovernance);
+ $("#crtv-admin-role-form")?.addEventListener("submit",manageNetworkAdmin);
  $("#reload-btn").addEventListener("click",async()=>{try{await loadChannels();await loadHeroBanners();await loadPrograms();await loadPlayout();await loadBroadcastStatus();notice("Network data refreshed.","ok");}catch(e){notice(e.message,"error");}});
  $("#logout-btn").addEventListener("click",async()=>{await client.auth.signOut();showDashboard(false);notice("Signed out.","ok");});
 
