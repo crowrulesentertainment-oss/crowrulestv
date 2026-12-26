@@ -15,6 +15,7 @@ on:
       - "crowrules-plus-engine/**"
       - "render.yaml"
       - "supabase/migrations/**"
+      - "supabase/functions/**"
       - ".github/workflows/crowrules-tv-validation.yml"
   pull_request:
     paths:
@@ -90,6 +91,17 @@ jobs:
           }
           console.log("Validated local assets in " + htmlFiles.length + " HTML files.");
           NODE
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check Supabase Edge Functions
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' file; do
+            echo "Checking $file"
+            deno check "$file"
+          done < <(find supabase/functions -type f -name '*.ts' -print0)
       - name: Validate worker package manifests
         run: |
           node -e "for (const p of ['broadcast-worker/package.json','crowrules-plus-engine/package.json']) { JSON.parse(require('fs').readFileSync(p,'utf8')); console.log(p + ' is valid JSON'); }"
