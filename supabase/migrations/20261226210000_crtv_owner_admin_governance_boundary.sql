@@ -5,7 +5,7 @@
 begin;
 
 create schema if not exists private;
-revoke all on schema private from public, anon;
+revoke usage on schema private from anon;
 grant usage on schema private to authenticated;
 
 create or replace function private.crtv_is_network_owner()
@@ -88,6 +88,7 @@ create index if not exists crtv_network_governance_audit_created_idx
 alter table public.crtv_network_governance_audit enable row level security;
 revoke all on public.crtv_network_governance_audit from anon, authenticated;
 grant select on public.crtv_network_governance_audit to authenticated;
+grant select, insert on public.crtv_network_governance_audit to service_role;
 
 drop policy if exists "Network owners read governance audit" on public.crtv_network_governance_audit;
 create policy "Network owners read governance audit"
