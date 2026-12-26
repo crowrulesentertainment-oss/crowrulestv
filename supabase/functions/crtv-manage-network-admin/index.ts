@@ -54,14 +54,22 @@ Deno.serve(async (req) => {
   const { data: targetData, error: targetError } = await service.auth.admin.getUserById(targetId);
   if (targetError || !targetData.user) {
     await service.from("crtv_network_governance_audit").insert({
-      actor_user_id: caller.id, target_user_id: targetId,
-      action, outcome: "failed", details: { reason: "target_user_not_found" },
+      actor_user_id: caller.id, target_user_id: null,
+      action, outcome: "failed", details: { reason: "target_user_not_found", attempted_target_user_id: targetId },
     });
     return json({ error: "The target account could not be found." }, 404);
   }
 
   const target = targetData.user;
   const currentRole = target.app_metadata?.role || null;
+  if (currentRole && !["network_admin", "network_owner"].includes(currentRole)) {
+    await service.from("crtv_network_governance_audit").insert({
+      actor_user_id: caller.id, target_user_id: target.id,
+      action, outcome: "denied", details: { reason: "existing_app_metadata_role_not_overwritten", existing_role: currentRole },
+    });
+    return json({ error: "This account already has a different trusted app_metadata role. It was left unchanged to avoid affecting another CrowRules division." }, 409);
+  }
+
   if (currentRole === "network_owner") {
     await service.from("crtv_network_governance_audit").insert({
       actor_user_id: caller.id, target_user_id: target.id,
