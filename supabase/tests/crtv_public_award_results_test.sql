@@ -2,7 +2,7 @@
 -- Run only after the aggregate-results migration in an isolated Supabase database:
 --   supabase test db
 begin;
-select plan(20);
+select plan(21);
 
 -- Verify the replacement is a SECURITY INVOKER view over an aggregate-only table.
 select ok(
@@ -165,6 +165,14 @@ select is(
  (select count(*)::integer from public.crtv_award_result_totals where season_id='a2000000-0000-4000-8000-000000000001' and nominee_id='a4000000-0000-4000-8000-000000000001'),
  0,
  'aggregate row is removed when the final ballot is deleted'
+);
+
+delete from public.crtv_award_seasons
+where id='a2000000-0000-4000-8000-000000000001';
+select is(
+ (select count(*)::integer from public.crtv_award_result_totals where season_id='a2000000-0000-4000-8000-000000000001'),
+ 0,
+ 'season cascade removes aggregates through cascaded ballot deletes'
 );
 
 select * from finish();
