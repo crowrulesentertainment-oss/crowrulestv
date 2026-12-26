@@ -95,52 +95,7 @@ jobs:
             echo "pgTAP reported one or more failed assertions."
             exit 1
           fi
-          grep -qE '^[[:space:]]*1\.\.21
-
-      - name: Seed disposable concurrency workload
-        run: docker exec -i crowrules-pgtap psql -X -U postgres -d crowrules_test -v ON_ERROR_STOP=1 < supabase/tests/fixtures/crtv_awards_concurrency_seed.sql
-
-      - name: Run 16-worker concurrent vote updates
-        run: |
-          docker exec crowrules-pgtap pgbench -n -c 16 -j 4 -T 10 \
-            -f /workspace/supabase/tests/crtv_award_results_concurrency.sql \
-            -U postgres -d crowrules_test
-
-      - name: Reconcile aggregates against ballots
-        shell: bash
-        run: |
-          set -euo pipefail
-          mismatch="$(docker exec crowrules-pgtap psql -X -U postgres -d crowrules_test -tA -v ON_ERROR_STOP=1 -c "
-            with expected as (
-              select season_id, category_id, nominee_id, count(*)::bigint as vote_count
-              from public.crtv_award_votes
-              where season_id='b2000000-0000-4000-8000-000000000001'
-              group by season_id, category_id, nominee_id
-            ), actual as (
-              select season_id, category_id, nominee_id, vote_count
-              from public.crtv_award_result_totals
-              where season_id='b2000000-0000-4000-8000-000000000001'
-            )
-            select count(*) from (
-              (select * from expected except select * from actual)
-              union all
-              (select * from actual except select * from expected)
-            ) differences;
-          ")"
-          ballot_count="$(docker exec crowrules-pgtap psql -X -U postgres -d crowrules_test -tA -c "select count(*) from public.crtv_award_votes where season_id='b2000000-0000-4000-8000-000000000001'")"
-          total_count="$(docker exec crowrules-pgtap psql -X -U postgres -d crowrules_test -tA -c "select coalesce(sum(vote_count),0) from public.crtv_award_result_totals where season_id='b2000000-0000-4000-8000-000000000001'")"
-          negative_count="$(docker exec crowrules-pgtap psql -X -U postgres -d crowrules_test -tA -c "select count(*) from public.crtv_award_result_totals where vote_count < 0")"
-          echo "Reconciliation differences: $mismatch"
-          echo "Ballots: $ballot_count; aggregate sum: $total_count"
-          echo "Negative aggregate rows: $negative_count"
-          test "$mismatch" = "0"
-          test "$ballot_count" = "$total_count"
-          test "$negative_count" = "0"
-
-      - name: Stop disposable database
-        if: always()
-        run: docker rm -f crowrules-pgtap || true
- "$tap_output"
+          grep -qF '1..21' "$tap_output"
 
       - name: Seed disposable concurrency workload
         run: docker exec -i crowrules-pgtap psql -X -U postgres -d crowrules_test -v ON_ERROR_STOP=1 < supabase/tests/fixtures/crtv_awards_concurrency_seed.sql
