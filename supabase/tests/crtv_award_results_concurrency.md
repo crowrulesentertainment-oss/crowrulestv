@@ -13,11 +13,6 @@ Create one closed test season, one category, two published nominees, and at leas
 Save the following as `supabase/tests/crtv_award_results_concurrency.sql` and replace the three UUID placeholders with the isolated fixture IDs:
 
 ```sql
-\set season_id '00000000-0000-4000-8000-000000000001'
-\set category_id '00000000-0000-4000-8000-000000000002'
-\set nominee_a '00000000-0000-4000-8000-000000000003'
-\set nominee_b '00000000-0000-4000-8000-000000000004'
-
 UPDATE public.crtv_award_votes
 SET nominee_id = CASE
   WHEN nominee_id = :'nominee_a'::uuid THEN :'nominee_b'::uuid
