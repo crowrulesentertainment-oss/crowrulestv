@@ -150,7 +150,7 @@ where s.status in ('voting_closed', 'archived')
 group by v.season_id, v.category_id, v.nominee_id;
 
 create trigger crtv_award_votes_sync_result_totals
-after insert or update of season_id, category_id, nominee_id or delete
+after insert or update or delete
 on public.crtv_award_votes
 for each row execute function private.crtv_sync_award_result_totals();
 
