@@ -72,16 +72,39 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
-declare
-  v_season_id uuid;
-  v_category_id uuid;
-  v_nominee_id uuid;
 begin
-  if tg_op in ('UPDATE', 'DELETE') then
-    if tg_op = 'DELETE'
-       or (old.season_id, old.category_id, old.nominee_id)
-          is distinct from
-          (new.season_id, new.category_id, new.nominee_id) then
+  if tg_op = 'INSERT' then
+    insert into public.crtv_award_result_totals as current_total
+      (season_id, category_id, nominee_id, vote_count)
+    values (new.season_id, new.category_id, new.nominee_id, 1)
+    on conflict (season_id, category_id, nominee_id)
+    do update set vote_count = current_total.vote_count + 1;
+    return new;
+  elsif tg_op = 'DELETE' then
+    delete from public.crtv_award_result_totals t
+    where t.season_id = old.season_id
+      and t.category_id = old.category_id
+      and t.nominee_id = old.nominee_id
+      and t.vote_count = 1;
+
+    if not found then
+      update public.crtv_award_result_totals t
+        set vote_count = t.vote_count - 1
+      where t.season_id = old.season_id
+        and t.category_id = old.category_id
+        and t.nominee_id = old.nominee_id
+        and t.vote_count > 1;
+
+      if not found then
+        raise exception 'Award result aggregate missing while removing vote for season %, category %, nominee %',
+          old.season_id, old.category_id, old.nominee_id;
+      end if;
+    end if;
+    return old;
+  else
+    if (old.season_id, old.category_id, old.nominee_id)
+       is distinct from
+       (new.season_id, new.category_id, new.nominee_id) then
       delete from public.crtv_award_result_totals t
       where t.season_id = old.season_id
         and t.category_id = old.category_id
@@ -97,31 +120,21 @@ begin
           and t.vote_count > 1;
 
         if not found then
-          raise exception 'Award result aggregate missing while removing vote for season %, category %, nominee %',
+          raise exception 'Award result aggregate missing while moving vote from season %, category %, nominee %',
             old.season_id, old.category_id, old.nominee_id;
         end if;
       end if;
-    end if;
-  end if;
 
-  if tg_op in ('INSERT', 'UPDATE') then
-    if tg_op = 'INSERT'
-       or (old.season_id, old.category_id, old.nominee_id)
-          is distinct from
-          (new.season_id, new.category_id, new.nominee_id) then
       insert into public.crtv_award_result_totals as current_total
         (season_id, category_id, nominee_id, vote_count)
       values (new.season_id, new.category_id, new.nominee_id, 1)
       on conflict (season_id, category_id, nominee_id)
       do update set vote_count = current_total.vote_count + 1;
     end if;
+    return new;
   end if;
-
-  if tg_op = 'DELETE' then return old; end if;
-  return new;
 end
 $$;
-
 revoke all on function private.crtv_sync_award_result_totals() from public, anon, authenticated;
 
 -- A season can be deleted with cascading vote deletes. Remove any remaining
@@ -140,13 +153,13 @@ $$;
 
 revoke all on function private.crtv_cleanup_award_result_totals_for_season() from public, anon, authenticated;
 
--- Populate only results whose season is already closed or archived.
+-- Backfill every season, not just currently closed seasons. This ensures
+-- votes cast before migration are already counted if a season closes later.
+-- RLS below is the only mechanism that controls when results become visible.
 insert into public.crtv_award_result_totals
   (season_id, category_id, nominee_id, vote_count)
 select v.season_id, v.category_id, v.nominee_id, count(*)::bigint
 from public.crtv_award_votes v
-join public.crtv_award_seasons s on s.id = v.season_id
-where s.status in ('voting_closed', 'archived')
 group by v.season_id, v.category_id, v.nominee_id;
 
 create trigger crtv_award_votes_sync_result_totals
