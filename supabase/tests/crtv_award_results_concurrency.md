@@ -6,39 +6,18 @@ The pgTAP suite checks insert/update/delete accounting and RLS. This load test c
 
 ## Fixture requirements
 
-Create one closed test season, one category, two published nominees, and at least 32 test votes from distinct test users in that category. Record the season, category, and nominee UUIDs. Ensure the test data is disposable.
+Run `supabase/tests/fixtures/crtv_awards_concurrency_seed.sql` after the pgTAP suite. It creates one closed test season, one category, two nominees, and 32 test votes with fixed disposable UUIDs. Do not reuse these IDs in any shared database.
 
-## pgbench script
+## pgbench workload
 
-Save the following as `supabase/tests/crtv_award_results_concurrency.sql` and replace the three UUID placeholders with the isolated fixture IDs:
-
-```sql
-UPDATE public.crtv_award_votes
-SET nominee_id = CASE
-  WHEN nominee_id = :'nominee_a'::uuid THEN :'nominee_b'::uuid
-  ELSE :'nominee_a'::uuid
-END
-WHERE id = (
-  SELECT id
-  FROM public.crtv_award_votes
-  WHERE season_id = :'season_id'::uuid
-    AND category_id = :'category_id'::uuid
-  ORDER BY random()
-  LIMIT 1
-);
-```
-
-Run from a trusted connection to the isolated database:
+The fixed test IDs are embedded in `supabase/tests/crtv_award_results_concurrency.sql`. Run from a trusted connection to the disposable database:
 
 ```sh
-pgbench -n -c 16 -j 4 -T 30 \
-  -D season_id=YOUR_SEASON_UUID \
-  -D category_id=YOUR_CATEGORY_UUID \
-  -D nominee_a=YOUR_NOMINEE_A_UUID \
-  -D nominee_b=YOUR_NOMINEE_B_UUID \
+pgbench -n -c 16 -j 4 -T 10 \
   -f supabase/tests/crtv_award_results_concurrency.sql \
   "$DATABASE_URL"
 ```
+
 
 After the run, compare the aggregate against the source votes. This query must return zero rows:
 
