@@ -149,6 +149,10 @@ end $$;
 revoke all on function public.crtv_admin_schedule_approved_episode(uuid,text,timestamptz,integer,boolean) from public,anon;
 grant execute on function public.crtv_admin_schedule_approved_episode(uuid,text,timestamptz,integer,boolean) to authenticated;
 
+-- Free membership enrollment is self-service but must not be callable by anonymous roles.
+revoke all on function public.crtv_join_free_membership() from public,anon;
+grant execute on function public.crtv_join_free_membership() to authenticated;
+
 -- Other privileged administrator entry points found in the function inventory.
 create or replace function private.crtv_capture_creator_performance()
 returns integer
