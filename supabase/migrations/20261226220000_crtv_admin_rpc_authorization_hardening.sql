@@ -155,7 +155,7 @@ returns integer
 language plpgsql
 security definer
 set search_path=''
-as $
+as $$
 declare captured integer:=0;
 begin
   if not private.crtv_is_network_admin() then
@@ -169,7 +169,7 @@ begin
   on conflict(creator_profile_id,captured_at) do nothing;
   get diagnostics captured = row_count;
   return captured;
-end $;
+end $$;
 revoke all on function private.crtv_capture_creator_performance() from public,anon;
 grant execute on function private.crtv_capture_creator_performance() to authenticated;
 
@@ -178,13 +178,13 @@ returns jsonb
 language plpgsql
 security invoker
 set search_path=''
-as $
+as $$
 begin
   if auth.uid() is null or not private.crtv_is_network_admin() then
     raise exception 'Network administrator access required' using errcode='42501';
   end if;
   return private.crtv_refresh_intelligent_programming();
-end $;
+end $$;
 revoke all on function public.crtv_admin_refresh_intelligent_programming() from public,anon;
 grant execute on function public.crtv_admin_refresh_intelligent_programming() to authenticated;
 
