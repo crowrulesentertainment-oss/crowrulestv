@@ -1,44 +1,42 @@
 # CrowRules TV public award results — security remediation
 
-**Status:** Design and live-schema review only. No SQL has been applied, no database objects have been changed, and no production data has been written.
+**Status:** Implemented as a draft-branch migration and test suite. Not applied to any database. Isolated execution and concurrency validation remain outstanding.
 
-## Finding
+## Live finding
 
-The live shared Supabase project `cevylpnoexugwgygvtgu` contains `public.crtv_public_award_results`, owned by `postgres`, with no `security_invoker` option. It groups votes by season, category, and nominee and returns only `vote_count` for seasons in `voting_closed` or `archived`. The live security advisor flags it because the default view execution context bypasses the underlying row-level security.
+The live shared Supabase project `cevylpnoexugwgygvtgu` contains `public.crtv_public_award_results`, a default SECURITY DEFINER view. It groups votes by season, category, and nominee and returns only `vote_count` for `voting_closed` or `archived` seasons. The underlying `public.crtv_award_votes` table has RLS allowing authenticated members to read only their own ballots; anonymous users cannot read ballots.
 
-The underlying `public.crtv_award_votes` table has RLS enabled. Its current SELECT policy is limited to `user_id = auth.uid()`; it has no anonymous SELECT grant and no public read policy. Therefore, simply recreating the view with `WITH (security_invoker = true)` would not preserve public aggregate results. It would either return no rows or fail due to missing underlying privileges, depending on the caller and API path.
+A SECURITY INVOKER view directly over the vote table would not preserve public aggregates. The repository now replaces the old view with a SECURITY INVOKER compatibility view over a separate aggregate-only table.
 
-The vote table contains voter UUIDs and is not suitable for granting public SELECT. The existing closed-season aggregate does not expose voter identities, and preserving that public-results behavior is a product requirement.
+## Branch implementation
 
-## Recommended remediation
+Migration: `supabase/migrations/20261226230000_crtv_public_award_results_aggregate.sql`
 
-Replace the SECURITY DEFINER view with a deliberately non-identifying aggregate table:
+- Creates `public.crtv_award_result_totals` with only `season_id`, `category_id`, `nominee_id`, and `vote_count`. It stores no ballot ID, voter ID, or timestamp.
+- Enables RLS and grants browser roles SELECT only. No browser INSERT, UPDATE, or DELETE privilege or policy is added.
+- Makes aggregates visible only when the season is `voting_closed` or `archived`. Adds a narrow public read policy for archived season metadata because the existing season policy did not expose archived seasons.
+- Locks the source vote table while backfilling the aggregate and installing triggers, preventing a write gap.
+- Adds a private, trigger-only SECURITY DEFINER function with an empty search path. It uses atomic UPSERT increments and row-locked decrements for vote INSERT, UPDATE, and DELETE.
+- Adds cleanup for season deletion.
+- Replaces `public.crtv_public_award_results` with a SECURITY INVOKER compatibility view over the aggregate table, preserving the existing relation name and four output columns for existing clients.
+- Does not change the ballot table's existing RLS or its member-only self-read policy.
 
-- `public.crtv_award_result_totals`: only `season_id`, `category_id`, `nominee_id`, and integer `vote_count`; no vote ID, user ID, timestamp, or other ballot-level field.
-- Unique key on `(season_id, category_id, nominee_id)`; enforce nonnegative counts.
-- Enable RLS. Public SELECT is permitted only when the referenced season status is `voting_closed` or `archived`. No anon/authenticated INSERT, UPDATE, or DELETE policy or grant.
-- A narrowly scoped SECURITY DEFINER trigger function with an empty search path maintains counts for vote INSERT, DELETE, and UPDATE. It must use fully qualified object names, be owned by a trusted migration role, and have EXECUTE revoked from PUBLIC, anon, and authenticated. The function is invoked only by the table trigger.
-- Backfill counts for existing votes before removing the old view. Keep the operation transactional so the public endpoint does not enter a partial state.
-- Drop `public.crtv_public_award_results` only after the aggregate table is populated and the client read path is updated to use the aggregate-only table.
-- Keep the existing vote-table RLS and member self-read behavior unchanged.
+Tests:
+- `supabase/tests/crtv_public_award_results_test.sql` covers view mode, grants, ballot privacy, closed/archived visibility, hidden open/draft results, trigger increments/decrements/moves, and nonnegative totals.
+- `supabase/tests/crtv_award_results_concurrency.md` documents a 16-worker pgbench exercise and a source-vote-to-aggregate reconciliation query.
 
-This design intentionally exposes only a count aggregate, not ballots. It also avoids making a SECURITY INVOKER view depend on public SELECT access to the private ballot table.
-
-## Required validation before any production rollout
+## Validation still required
 
 1. Apply the migration only to an isolated disposable database or approved isolated branch.
-2. Verify anonymous and authenticated users see no totals for draft, nomination, published, or voting-open seasons.
-3. Verify anonymous and authenticated users see the correct totals for closed and archived seasons.
-4. Verify a member still sees only their own vote rows in `crtv_award_votes`; another member's ballot remains inaccessible.
-5. Verify direct INSERT/UPDATE/DELETE against the totals table is denied to anon and authenticated.
-6. Verify vote INSERT, DELETE, and UPDATE correctly maintain totals, including concurrent inserts and moves between nominees/categories/seasons.
-7. Verify negative counts are impossible and deleting the last vote removes or zeroes the corresponding total consistently.
-8. Verify the trigger function cannot be called directly by browser roles.
-9. Run Supabase security advisors and confirm the SECURITY DEFINER view finding is gone.
-10. Compare the final migration with the live catalog before asking for production approval.
+2. Run `supabase test db` and resolve any fixture or assertion failures.
+3. Run the documented pgbench workload and confirm the reconciliation query returns zero rows.
+4. Confirm anon and authenticated users see only closed/archived totals, while a member can still read only their own vote rows.
+5. Confirm the aggregate table rejects browser writes and the private trigger function cannot be called directly.
+6. Run Supabase security advisors and verify the original SECURITY DEFINER view finding is gone.
+7. Compare the final migration with the live catalog before any production approval.
 
 ## Scope and release status
 
-This is a CrowRules TV awards-path remediation in a shared Supabase project. Do not modify Podcasting, Tacoma Nights, or unrelated policies/grants. Do not make broad schema grants or change global default privileges. No Render dependency.
+The migration and tests are committed only to `design/crtv-owner-admin-boundary`. No SQL has been applied to the shared production project, no data has been written, and no production view has been replaced. The owner/admin PR remains draft and unmerged. Do not merge or deploy until isolated validation passes.
 
-The current CrowRules TV owner/admin PR remains draft and unmerged. This design note is not evidence of an applied migration or a completed isolated test. Production remains untouched.
+This project shares its Supabase database with other CrowRules divisions. The migration avoids unrelated policy families, broad schema grants, and global default-privilege changes. No Render dependency.
