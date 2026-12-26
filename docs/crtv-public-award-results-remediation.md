@@ -25,6 +25,20 @@ Tests:
 - `supabase/tests/crtv_public_award_results_test.sql` covers view mode, grants, ballot privacy, closed/archived visibility, hidden open/draft results, trigger increments/decrements/moves, and nonnegative totals.
 - `supabase/tests/crtv_award_results_concurrency.md` documents a 16-worker pgbench exercise and a source-vote-to-aggregate reconciliation query.
 
+## Isolated baseline fixture
+
+The branch now includes `supabase/tests/fixtures/crtv_awards_schema_baseline.sql`. It reproduces the inspected legacy award-table columns, keys, foreign keys, RLS policies, and original aggregate view shape using schema only. It creates no ballot rows and copies no production data. The minimal `membership_subscriptions` table is a test-only dependency needed to compile the existing vote eligibility policy.
+
+Recommended disposable-local sequence:
+
+1. Check out the repository's `main` branch and run the normal local Supabase reset so the test starts from the checked-in base migrations, not the draft changes.
+2. Apply `supabase/tests/fixtures/crtv_awards_schema_baseline.sql` to that disposable local database.
+3. Apply only `supabase/migrations/20261226230000_crtv_public_award_results_aggregate.sql`.
+4. Run `supabase/tests/crtv_public_award_results_test.sql` with the local database's PostgreSQL/pgTAP runner.
+5. Run the 16-worker workload in `supabase/tests/crtv_award_results_concurrency.md`, then run its reconciliation query.
+
+Do not run the fixture against production or a shared project. It is intentionally outside `supabase/migrations` and must never be included in a production migration sequence. The fixture is a test baseline, not a claim that the legacy schema has been reconstructed as a production migration.
+
 ## Validation still required
 
 1. Build an isolated schema-only baseline containing the existing award tables first. These legacy award tables and their original policies are present in the live catalog but are not created by this repository's checked-in migrations, so a clean `supabase db reset` from this repo alone will fail the migration's fail-closed precondition. Do not copy production ballot data into the test database.
