@@ -48,7 +48,7 @@ create table if not exists public.crtv_network_governance (
 );
 
 alter table public.crtv_network_governance enable row level security;
-revoke all on public.crtv_network_governance from anon, authenticated;
+revoke all on public.crtv_network_governance from public, anon, authenticated;
 grant select, insert, update, delete on public.crtv_network_governance to authenticated;
 
 drop policy if exists "Network owners read governance settings" on public.crtv_network_governance;
@@ -86,7 +86,7 @@ create index if not exists crtv_network_governance_audit_created_idx
   on public.crtv_network_governance_audit(created_at desc);
 
 alter table public.crtv_network_governance_audit enable row level security;
-revoke all on public.crtv_network_governance_audit from anon, authenticated;
+revoke all on public.crtv_network_governance_audit from public, anon, authenticated;
 grant select on public.crtv_network_governance_audit to authenticated;
 grant select, insert on public.crtv_network_governance_audit to service_role;
 grant usage, select on sequence public.crtv_network_governance_audit_id_seq to service_role;
