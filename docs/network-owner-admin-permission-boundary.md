@@ -166,6 +166,7 @@ Added `supabase/functions/crtv-manage-network-admin/index.ts`:
 - Verifies the caller through Supabase Auth and requires trusted `app_metadata.role = network_owner`.
 - Uses the service-role key only inside the Edge Function environment, never in browser code.
 - Supports grant/revoke of `network_admin` for an existing Auth user ID.
+- Refuses to overwrite a different trusted `app_metadata.role`, avoiding accidental changes to another CrowRules division's role.
 - Rejects owner-account changes, self-removal, and ownership transfer through this endpoint.
 - Writes successful and failed role-change outcomes to the owner-readable governance audit table.
 - Ownership transfer/recovery is intentionally not included; it requires a separate last-owner-safe workflow.
