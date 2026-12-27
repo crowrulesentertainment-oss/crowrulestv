@@ -6,6 +6,7 @@ create role authenticated nologin;
 create role service_role nologin bypassrls;
 create schema auth;
 create schema private;
+grant usage on schema private to authenticated;
 create table auth.users (
   id uuid primary key,
   aud text,
