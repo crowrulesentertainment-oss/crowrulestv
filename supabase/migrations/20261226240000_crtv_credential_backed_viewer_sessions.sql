@@ -3,6 +3,7 @@
 begin;
 
 create schema if not exists private;
+alter table public.crtv_viewer_sessions add column if not exists ended_at timestamptz;
 
 create table if not exists private.crtv_viewer_session_credentials (
   session_id uuid primary key references public.crtv_viewer_sessions(session_id) on delete cascade,
@@ -22,13 +23,13 @@ revoke all on private.crtv_viewer_session_credentials from public, anon, authent
 grant usage on schema private to service_role;
 grant all on private.crtv_viewer_session_credentials to service_role;
 
-create or replace function private.crtv_viewer_start_session(
+create or replace function public.crtv_viewer_start_session(
   p_session_id uuid, p_channel_id text, p_token_hash text
 ) returns boolean
 language plpgsql security definer set search_path = ''
 as $$
 begin
-  if p_session_id is null or p_channel_id is null
+  if p_session_id is null or p_channel_id is null or p_token_hash is null
      or p_token_hash !~ '^[0-9a-f]{64}$' then return false; end if;
   if not exists (select 1 from public.crtv_channels c
                  where c.id = p_channel_id and c.is_active = true) then
@@ -44,13 +45,14 @@ exception when unique_violation then return false;
 end;
 $$;
 
-create or replace function private.crtv_viewer_heartbeat(
+create or replace function public.crtv_viewer_heartbeat(
   p_session_id uuid, p_channel_id text, p_token_hash text
 ) returns boolean
 language plpgsql security definer set search_path = ''
 as $$
-declare credential private.crtv_viewer_session_credentials%rowtype;
-declare now_at timestamptz := pg_catalog.clock_timestamp();
+declare
+  credential private.crtv_viewer_session_credentials%rowtype;
+  now_at timestamptz := pg_catalog.clock_timestamp();
 begin
   select * into credential
     from private.crtv_viewer_session_credentials
@@ -75,7 +77,7 @@ begin
 end;
 $$;
 
-create or replace function private.crtv_viewer_close_session(
+create or replace function public.crtv_viewer_close_session(
   p_session_id uuid, p_channel_id text, p_token_hash text
 ) returns boolean
 language plpgsql security definer set search_path = ''
@@ -96,18 +98,22 @@ begin
 end;
 $$;
 
-revoke all on function private.crtv_viewer_start_session(uuid,text,text) from public, anon, authenticated;
-revoke all on function private.crtv_viewer_heartbeat(uuid,text,text) from public, anon, authenticated;
-revoke all on function private.crtv_viewer_close_session(uuid,text,text) from public, anon, authenticated;
-grant execute on function private.crtv_viewer_start_session(uuid,text,text) to service_role;
-grant execute on function private.crtv_viewer_heartbeat(uuid,text,text) to service_role;
-grant execute on function private.crtv_viewer_close_session(uuid,text,text) to service_role;
+revoke all on function public.crtv_viewer_start_session(uuid,text,text) from public, anon, authenticated;
+revoke all on function public.crtv_viewer_heartbeat(uuid,text,text) from public, anon, authenticated;
+revoke all on function public.crtv_viewer_close_session(uuid,text,text) from public, anon, authenticated;
+grant execute on function public.crtv_viewer_start_session(uuid,text,text) to service_role;
+grant execute on function public.crtv_viewer_heartbeat(uuid,text,text) to service_role;
+grant execute on function public.crtv_viewer_close_session(uuid,text,text) to service_role;
 
 -- Cut off browser-supplied identities and direct mutation privileges.
 drop policy if exists "Public can start and heartbeat viewer sessions" on public.crtv_viewer_sessions;
 drop policy if exists "Public can record viewer heartbeats" on public.crtv_viewer_heartbeats;
 revoke insert, update, delete, truncate on public.crtv_viewer_sessions from public, anon, authenticated;
 revoke insert, update, delete, truncate on public.crtv_viewer_heartbeats from public, anon, authenticated;
-revoke all on function public.crtv_public_close_viewer_session(uuid,text) from public, anon, authenticated;
+do $ begin
+  if pg_catalog.to_regprocedure('public.crtv_public_close_viewer_session(uuid,text)') is not null then
+    execute 'revoke all on function public.crtv_public_close_viewer_session(uuid,text) from public, anon, authenticated';
+  end if;
+end $;
 
 commit;
