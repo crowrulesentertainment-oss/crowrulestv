@@ -130,3 +130,17 @@ Do not deploy the function or apply the migration to the shared hosted project a
 - [Securing Edge Functions](https://supabase.com/docs/guides/functions/auth)
 - [Securing your data](https://supabase.com/docs/guides/database/secure-data)
 - [Supabase testing and linting](https://supabase.com/docs/guides/local-development/cli/testing-and-linting)
+
+
+## Additional hosted ACL observation (read-only)
+
+A further read-only inspection of the live table ACLs found that both `crtv_viewer_sessions` and `crtv_viewer_heartbeats` have broad effective grants for `anon` and `authenticated`, beyond the narrow grants stated in the original migration:
+
+- Both tables currently show effective `SELECT`, `INSERT`, `DELETE`, and `TRUNCATE` for `anon`.
+- `crtv_viewer_heartbeats` also shows effective `UPDATE` for `anon`; `crtv_viewer_sessions` does not.
+- The existing RLS policies do not provide anonymous SELECT/UPDATE/DELETE row access, but PostgreSQL RLS does not apply to `TRUNCATE`. The TRUNCATE privilege is therefore a separate least-privilege defect even though ordinary PostgREST clients do not expose arbitrary SQL statements.
+- Authenticated roles also have broad table privileges; row policies currently restrict the intended row operations.
+
+The eventual cutover migration must explicitly inspect and revoke unnecessary table-level privileges for `anon` and `authenticated`, then grant only the exact privileges needed by the replacement server-side path and trusted Mission Control readers. Do not assume that dropping an INSERT policy alone removes the underlying table privilege. Include ACL assertions in the isolated migration tests.
+
+No hosted privileges were changed by this review.
