@@ -14,20 +14,21 @@ Workflow: https://github.com/crowrulesentertainment-oss/crowrulestv/actions/runs
 
 The fixture is intentionally a purpose-built schema baseline for the migrated functions and tested policy surface, not a copy of the entire shared production schema.
 
-## Real Supabase Auth + Edge Function integration — workflow added; run pending
+## Real Supabase Auth + Edge Function integration — passed
 
-Workflow: `.github/workflows/crowrules-tv-auth-edge-integration.yml`
+Workflow: https://github.com/crowrulesentertainment-oss/crowrulestv/actions/runs/52061637650  
 Integration test: `supabase/tests/integration/network-admin-auth.mjs`
 
-This workflow starts a fresh local Supabase stack in GitHub Actions, applies the exact Owner/Admin governance migration, runs the actual Edge Function runtime, and uses real local GoTrue Auth Admin endpoints and password-issued access tokens. It verifies:
-- A real Owner can grant `network_admin` to a real Auth user.
-- The Auth Admin API reflects the trusted `app_metadata.role` change while preserving unrelated user metadata.
-- A real Network Admin cannot perform the Owner-only appointment action.
-- The Owner can revoke the role and the unrelated metadata remains intact.
-- Both successful actions are persisted in the real PostgreSQL governance audit table.
-- Temporary test users are deleted and the local Supabase stack is stopped in an always-run cleanup step.
+The workflow started a fresh local Supabase stack in GitHub Actions, applied the exact Owner/Admin governance migration, ran the actual Edge Function runtime, and used real local GoTrue Auth Admin endpoints and password-issued access tokens. All checks passed:
 
-The integration workflow uses only GitHub-hosted runner resources and a local disposable Supabase stack. It does not require a Supabase account, paid branch, hosted project credentials, or production connection. Its result must be green before this release gate is considered passed.
+- A real Owner granted `network_admin` to a real Auth user.
+- The Auth Admin API reflected the trusted `app_metadata.role` change while preserving unrelated user metadata.
+- A real Network Admin was denied the Owner-only appointment action.
+- The Owner revoked the role; the trusted role was removed and unrelated metadata remained intact.
+- Both successful actions were persisted in the real PostgreSQL governance audit table.
+- Temporary test users were deleted and the local Supabase stack was stopped.
+
+The integration used only GitHub-hosted runner resources and a local disposable Supabase stack. It did not require a Supabase account, paid branch, hosted project credentials, or production connection.
 
 ## Edge Function unit tests — passed
 
