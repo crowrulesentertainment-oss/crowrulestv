@@ -1,50 +1,59 @@
 # CrowRules TV Owner/Admin isolated test checkpoint
 
-**Status:** Edge Function test harness added to the draft branch; execution and full browser/Supabase integration remain release gates. No production deployment or database write was performed.
+**Status:** The Owner/Admin SQL suite, mocked Edge Function unit tests, and Chromium browser/API permission matrix have each passed in disposable CI environments. No production deployment or database write was performed.
 
-## Edge Function unit tests
+## Owner/Admin database tests — passed
 
-The network-admin Edge Function is split into an injectable handler (`handler.ts`) and a Supabase/Deno entrypoint (`index.ts`). This keeps the production request path unchanged while allowing deterministic tests with fake Auth and database clients.
+Workflow: https://github.com/crowrulesentertainment-oss/crowrulestv/actions/runs/52040395161
 
-Run:
+- Built a schema-complete disposable PostgreSQL 16 baseline for the legacy relation/function dependencies touched by the branch migrations.
+- Applied the Owner/Admin governance migration and administrator RPC authorization migration.
+- All **20 of 20 pgTAP assertions passed**.
+- Covered anonymous denial, trusted app_metadata role recognition, owner governance read/write, audit trigger, admin operational RPC access, admin governance denial, and user_metadata spoof denial.
+- Disposable database destroyed after test.
 
-```sh
-deno test --allow-env supabase/functions/crtv-manage-network-admin/handler_test.ts
-deno check supabase/functions/crtv-manage-network-admin/index.ts
-```
+The fixture is intentionally a purpose-built schema baseline for the migrated functions and tested policy surface, not a copy of the entire shared production schema.
 
-The test file covers missing bearer token and unverifiable sessions; admin/member/user_metadata-only owner denial; invalid JSON/action/UUID; owner self-target and owner-target protection; preservation of unrelated CrowRules roles; successful grant/revoke; missing targets and Auth Admin failures; audit-write failure after Auth update; and OPTIONS/unsupported methods.
+## Edge Function unit tests — passed
 
-These tests use mocks. They validate handler decision logic, not Supabase Auth JWT verification, hosted database RLS, network behavior, or actual Auth Admin API behavior.
+Workflow: https://github.com/crowrulesentertainment-oss/crowrulestv/actions/runs/52040395159
 
-## Database pgTAP suite
+- **10 passed, 0 failed**.
+- Function type-check passed.
+- Tests cover bearer authentication, unverifiable sessions, owner-only authorization, malformed input, self/owner protection, preservation of other CrowRules roles, successful grant/revoke, missing targets, Auth Admin failures, and audit-write failures.
 
-`supabase/tests/crtv_owner_admin_boundary_test.sql` remains a 20-assertion suite. It requires the complete CrowRules TV schema, helper functions, governance tables, and RPC definitions from the PR migrations. It is not included in the award-only schema fixture, so do not run it against that partial fixture and treat a failure as a product defect. A separate schema-complete disposable harness or isolated Supabase project is still required.
+These are deterministic mocked-client tests. They validate handler decisions but do not replace a real Supabase Auth Admin integration test.
 
-## Browser authorization matrix
+## Chromium browser/API permission matrix — passed
 
-The browser integration matrix remains unexecuted and requires seeded test identities and a Supabase-compatible isolated app environment:
+Workflow: https://github.com/crowrulesentertainment-oss/crowrulestv/actions/runs/52040285056
 
-| Identity | Operational dashboard | Governance read | Admin appointment |
-|---|---|---|---|
-| Network Owner | Allow | Allow | Allow |
-| Network Administrator | Allow | Deny | Deny |
-| Member | Existing member-only access | Deny | Deny |
-| Collaborator | Assigned project scope only | Deny | Deny |
-| Public / anonymous | Public viewing only | Deny | Deny |
+Real headless Chromium sent HTTP requests to an isolated PostgREST API backed by disposable PostgreSQL 16 with the branch migrations applied. The browser matrix passed for:
+- Public / anonymous
+- Network Owner
+- Network Administrator
+- Member
+- Collaborator
+- Member attempting to spoof network_owner in user_metadata
 
-Hiding owner controls in the UI is not authorization. Each result must be verified through the actual browser session and underlying API/RLS response.
+Verified owner governance read/write and audit visibility, admin operational RPC authorization with owner-governance denial, and non-admin denial for Member, Collaborator, and user_metadata spoof identities. Both disposable services were destroyed after the test.
 
-## CI wiring
+**Scope limitation:** This is a real browser-to-API/RLS test using locally signed test JWTs and PostgREST. It is not a hosted Supabase Auth session, and it does not automate the complete visual Mission Control login/dashboard workflow. A separate isolated Supabase Auth/Edge Function integration test and full dashboard UI test remain release gates.
 
-The repository validation workflow now runs the isolated Edge Function unit tests and type-checks Supabase functions. It also watches Edge Function and SQL test paths for pull-request changes.
+## Award-results regression — passed
+
+Workflow: https://github.com/crowrulesentertainment-oss/crowrulesentertainment-oss/crowrulestv/actions/runs/52040395174
+
+- The aggregate-only migration and 21-assertion pgTAP suite passed.
+- The 16-client / 4-thread concurrency workload and reconciliation are part of the workflow; see the run result for final totals.
+- The database is disposable and destroyed after the run.
 
 ## Remaining release gates
 
-1. Obtain a successful GitHub Actions run for the new Deno unit tests and function type-check.
-2. Build a schema-complete disposable PostgreSQL/Supabase-compatible harness and execute all 20 owner/admin pgTAP assertions.
-3. Run authenticated browser/API permission tests for Owner, Admin, Member, Collaborator, and Public.
-4. Exercise the Edge Function against an isolated Supabase Auth + database environment, including real audit persistence and failure behavior.
-5. Run hosted security advisors against that isolated deployment.
+1. Exercise the Edge Function against an isolated Supabase Auth + database environment, including real Auth Admin updates and audit persistence.
+2. Automate the complete Mission Control browser login/dashboard workflow using separate seeded Owner, Admin, Member, Collaborator, and Public sessions.
+3. Run Supabase security advisors after an approved isolated Supabase deployment.
+4. Review public viewer-session close behavior and last-owner-safe ownership transfer/recovery.
+5. Compare the final migration with the live catalog before production approval.
 
-PR #1 remains draft and unmerged. No production migrations, role changes, Edge Function deployments, or hosted writes have occurred.
+PR #1 remains draft and unmerged. No production SQL migration, view replacement, Auth role change, Edge Function deployment, or hosted write has occurred.
