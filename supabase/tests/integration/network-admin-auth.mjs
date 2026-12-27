@@ -84,7 +84,7 @@ try {
   const revoked = await invoke(ownerToken, "revoke_admin", target.id);
   assert.equal(revoked.status, 200, `revoke failed: ${revoked.status} ${JSON.stringify(revoked.data)}`);
   const afterRevoke = await readUser(target.id);
-  assert.equal(afterRevoke.app_metadata.role, undefined);
+  assert.equal(afterRevoke.app_metadata.role, null);
   assert.equal(afterRevoke.user_metadata.test_identity, true);
 
   const audit = await request(
