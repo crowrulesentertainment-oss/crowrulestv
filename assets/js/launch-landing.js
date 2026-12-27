@@ -4,7 +4,7 @@
   const toggle = document.querySelector(".menu-toggle");
   const nav = document.querySelector("#launch-nav");
   const year = document.querySelector("#current-year");
-  const countdownTarget = new Date("2027-06-01T00:00:00-07:00").getTime();
+  const countdownTarget = new Date("2028-06-01T00:00:00-07:00").getTime();
   const countdownNodes = { days: document.querySelector("#count-days"), hours: document.querySelector("#count-hours"), minutes: document.querySelector("#count-minutes"), seconds: document.querySelector("#count-seconds") };
   const updateCountdown = () => {
     const remaining = Math.max(0, countdownTarget - Date.now());
