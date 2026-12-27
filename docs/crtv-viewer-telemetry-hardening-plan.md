@@ -1,6 +1,6 @@
 # CrowRules TV viewer telemetry hardening plan
 
-Status: design checkpoint only. No production changes have been made.
+Status: design checkpoint after browser call-site audit. No production changes have been made.
 
 ## Why this is separate
 
@@ -9,6 +9,33 @@ The hosted shared Supabase project currently allows public clients to insert vie
 This is a telemetry-integrity issue: fabricated session/heartbeat pairs can affect public aggregate viewer counts, and a caller who learns another session UUID can attempt to close it. The review found no evidence of actual exploitation.
 
 Keep this work separate from the Owner/Admin governance migration. The shared project serves multiple CrowRules divisions, so changes must be narrowly scoped to CrowRules TV objects and routines.
+
+## Completed browser call-site audit
+
+The repository audit was run against the PR #1 source commit `f5aa9b9f6a8a585fa76ea4d2f6a6615b1c7ba315`.
+
+### Channel viewer sessions
+
+There is one channel-viewer session lifecycle implementation in `assets/js/app.js`, used by the shared channel page:
+
+- `sendViewerHeartbeat()` creates a browser UUID with `crypto.randomUUID()`, stores it in `sessionStorage` under `crtv-viewer-session`, inserts into `crtv_viewer_sessions`, and appends to `crtv_viewer_heartbeats`.
+- It runs immediately and every 15 seconds, and on focus/visibility restoration.
+- `closeViewerSession()` directly calls `crtv_public_close_viewer_session` with the public anon key, the session UUID, and channel ID. It is triggered by `pagehide` and `beforeunload`.
+- The shared `channel.html` loads `assets/js/app.js`; the other channel-experience scripts audited do not contain additional direct writes to these two tables or calls to the close RPC.
+- The database table definitions and public insert policies originate in `supabase/migrations/20261222_crtv_viewer_analytics.sql`. The aggregate counter is aligned in `supabase/migrations/20261224_align_crtv_current_viewer_counts.sql`.
+- The hosted close RPC implementation was not found in the checked-in migration files; its deployed definition must be treated as hosted-only until its exact SQL is recovered and added to version control.
+
+This narrows the channel-session client migration to one shared implementation, but it does not remove the need to test every channel entry, reload, channel switch, multi-tab, and pagehide path.
+
+## Adjacent finding: sitewide live visitor counter
+
+The audit also found a separate, sitewide visitor-presence system. Do not mistake it for the channel-viewer session system and do not silently mix it into this PR.
+
+- `assets/js/site-live-visitors.js` generates a UUID, stores it in localStorage under `crtv-site-live-visitor-id-v1`, and calls `crtv_site_live_visitor_heartbeat` every 20 seconds.
+- `channel.html` loads this script, and it is intended to be included sitewide.
+- `supabase/migrations/20261225140000_crtv_sitewide_live_visitors.sql` defines a SECURITY DEFINER RPC that accepts any caller-supplied UUID and upserts it into the visitor-presence table. The table itself has RLS enabled and direct browser table privileges revoked, but the RPC intentionally grants anon/authenticated execute.
+- Therefore, the sitewide visitor count has a similar identity-forgery/inflation concern: a caller can choose arbitrary visitor UUIDs and submit heartbeats. The RPC also returns aggregate page counts.
+- This is a separate cross-page counter with different browser storage semantics and a separate database routine. It needs its own scope decision, migration, tests, and rollout plan. The current PR #2 is limited to the channel viewer sessions and heartbeats.
 
 ## Target design
 
@@ -42,13 +69,11 @@ Remove anonymous/authenticated direct INSERT privileges and public INSERT polici
 
 ### 4. Safe client rollout
 
-Before changing client code, finish the call-site audit across every CrowRules TV page and script. Identify all direct writes to `crtv_viewer_sessions`, `crtv_viewer_heartbeats`, and calls to `crtv_public_close_viewer_session`; do not assume the channel page is the only caller.
-
-Then use a compatibility rollout:
+The channel-session call-site audit is complete. Use the single shared implementation in `assets/js/app.js` for the client cutover.
 
 1. Add the Edge Function and private credential schema while legacy writes still work.
-2. Update every client call-site to use `start`, `heartbeat`, and `close`; keep the credential in session-scoped browser storage and never log it.
-3. Verify counts, pagehide close behavior, channel switching, reloads, and anonymous viewers in a disposable local Supabase stack.
+2. Update `sendViewerHeartbeat()` and `closeViewerSession()` to call `start`, `heartbeat`, and `close`; keep the credential in session-scoped browser storage and never log it.
+3. Verify counts, pagehide close behavior, channel switching, reloads, multi-tab isolation, and anonymous viewers in a disposable local Supabase stack.
 4. Only after all client paths are confirmed, revoke public table writes and public execution of the legacy close RPC.
 5. Monitor aggregate counts and rejected-operation metrics before any hosted rollout.
 
@@ -96,7 +121,8 @@ Do not deploy the function or apply the migration to the shared hosted project a
 - `crtv_viewer_sessions` and `crtv_viewer_heartbeats` currently grant public insert access with timestamp-window policies.
 - `crtv_public_current_viewers()` returns aggregate channel counts based on recent heartbeats and open sessions.
 - The hosted `crtv_public_close_viewer_session(uuid,text)` routine is SECURITY DEFINER and accepts a session UUID/channel pair without an ownership credential.
-- The full browser call-site audit is still outstanding. No client implementation or migration should be authored until that audit identifies every writer and the current channel/session lifecycle.
+- The checked-in channel-viewer browser call-site audit is complete: one shared implementation in `assets/js/app.js`.
+- The separate sitewide visitor heartbeat RPC accepts a caller-chosen UUID and should be tracked independently from this channel-session hardening work.
 
 ## References
 
