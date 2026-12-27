@@ -1,5 +1,5 @@
 export type AuthUser = { id: string; app_metadata?: Record<string, unknown> };
-type ClientFactory = (url: string, key: string, options?: Record<string, unknown>) => any;
+type ClientFactory = (...args: any[]) => any;
 type EnvReader = { get(name: string): string | undefined };
 
 const corsHeaders = {
