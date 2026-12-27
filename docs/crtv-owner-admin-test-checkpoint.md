@@ -42,10 +42,10 @@ Verified owner governance read/write and audit visibility, admin operational RPC
 
 ## Award-results regression — passed
 
-Workflow: https://github.com/crowrulesentertainment-oss/crowrulesentertainment-oss/crowrulestv/actions/runs/52040395174
+Workflow: https://github.com/crowrulesentertainment-oss/crowrulestv/actions/runs/52040284973
 
 - The aggregate-only migration and 21-assertion pgTAP suite passed.
-- The 16-client / 4-thread concurrency workload and reconciliation are part of the workflow; see the run result for final totals.
+- The 16-client / 4-thread / 10-second pgbench run processed **23,240 transactions with zero failures**. Reconciliation reported **zero differences**, 32 source ballots and aggregate sum 32, and zero negative aggregate rows.
 - The database is disposable and destroyed after the run.
 
 ## Remaining release gates
