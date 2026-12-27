@@ -78,7 +78,11 @@ export function createNetworkAdminHandler(createClient: ClientFactory, env: EnvR
 
     const nextMetadata = { ...(target.app_metadata || {}) };
     if (action === "grant_admin") nextMetadata.role = "network_admin";
-    else if (currentRole === "network_admin") delete nextMetadata.role;
+    else if (currentRole === "network_admin") {
+      // GoTrue merges app_metadata updates; an omitted key is not a reliable deletion.
+      // Explicit null clears the trusted role while preserving unrelated metadata.
+      nextMetadata.role = null;
+    }
     const { data: updated, error: updateError } = await service.auth.admin.updateUserById(target.id, { app_metadata: nextMetadata });
     if (updateError || !updated.user) {
       await service.from("crtv_network_governance_audit").insert({
