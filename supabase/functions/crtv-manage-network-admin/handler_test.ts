@@ -8,7 +8,7 @@ const env = { get: (key: string) => ({
 }[key]) };
 function setup(opts: Record<string, unknown> = {}) {
   const caller = (opts.caller || { id: OWNER, app_metadata: { role: "network_owner" } }) as any;
-  const target = (opts.target || { id: TARGET, app_metadata: { display_name: "Test" } }) as any;
+  const target = (Object.hasOwn(opts, "target") ? opts.target : { id: TARGET, app_metadata: { display_name: "Test" } }) as any;
   const state: any = { caller, target, audit: [], updates: [], targetError: null, updateError: null, auditError: null };
   const factory = (_url: string, key: string) => key === "anon"
     ? { auth: { getUser: async () => opts.authError ? { data: { user: null }, error: new Error("bad token") } : { data: { user: caller }, error: null } } }
