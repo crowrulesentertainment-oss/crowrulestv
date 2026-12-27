@@ -691,7 +691,7 @@
     if(!missionPollTimer)missionPollTimer=setInterval(()=>{if(!missionRefreshRunning)scheduleMissionRefresh();},15000);
   }
   let crtvViewerHeartbeatTimer=null,crtvViewerHeartbeatBusy=false,crtvViewerSession=null,crtvViewerLeaving=false;
-  const crtvViewerEndpoint=()=>String((window.CR_SUPABASE_CONFIG||{}).url||"").replace(/\\/+$/,"")+"/functions/v1/crtv-viewer-session";
+  const crtvViewerEndpoint=()=>String((window.CR_SUPABASE_CONFIG||{}).url||"").replace(/\/+$/,"")+"/functions/v1/crtv-viewer-session";
   async function crtvViewerRequest(payload,keepalive=false){
     const cfg=window.CR_SUPABASE_CONFIG||{};
     if(!cfg.url||!cfg.anonKey)throw new Error("Viewer session service is unavailable.");
