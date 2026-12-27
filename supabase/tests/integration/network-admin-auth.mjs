@@ -32,7 +32,7 @@ async function createUser(email, role, userMetadata = {}) {
     },
   });
   assert.ok([200, 201].includes(r.status), `create user failed: ${r.status} ${JSON.stringify(r.data)}`);
-  return r.data.user;
+  return r.data.user ?? r.data;
 }
 async function signIn(email) {
   const r = await request("/auth/v1/token?grant_type=password", {
@@ -54,7 +54,7 @@ async function invoke(token, action, targetId) {
 async function readUser(id) {
   const r = await request(`/auth/v1/admin/users/${id}`);
   assert.equal(r.status, 200, `read user failed: ${r.status} ${JSON.stringify(r.data)}`);
-  return r.data.user;
+  return r.data.user ?? r.data;
 }
 
 const tag = `crtv-auth-test-${Date.now()}`;
