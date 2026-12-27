@@ -1,0 +1,60 @@
+name: CrowRules TV isolated Owner Admin database tests
+
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/tests/**"
+      - ".github/workflows/crowrules-tv-owner-admin-db-tests.yml"
+      - ".github/docker/postgres-pgtap.Dockerfile"
+  push:
+    branches: [main]
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/tests/**"
+      - ".github/workflows/crowrules-tv-owner-admin-db-tests.yml"
+      - ".github/docker/postgres-pgtap.Dockerfile"
+
+jobs:
+  owner-admin-db-tests:
+    name: Disposable PostgreSQL Owner/Admin pgTAP
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+      - name: Build disposable PostgreSQL test image
+        run: docker build -f .github/docker/postgres-pgtap.Dockerfile -t crowrules-pgtap:16 .
+      - name: Start disposable database
+        run: |
+          docker run -d --name crowrules-owner-admin-pgtap \
+            -e POSTGRES_USER=postgres \
+            -e POSTGRES_PASSWORD=test-only-password \
+            -e POSTGRES_DB=crowrules_owner_admin_test \
+            -v "$GITHUB_WORKSPACE:/workspace:ro" \
+            crowrules-pgtap:16
+          for attempt in $(seq 1 30); do
+            if docker exec crowrules-owner-admin-pgtap pg_isready -U postgres -d crowrules_owner_admin_test; then exit 0; fi
+            sleep 2
+          done
+          docker logs crowrules-owner-admin-pgtap
+          exit 1
+      - name: Install schema-complete disposable legacy baseline
+        run: docker exec -i crowrules-owner-admin-pgtap psql -X -U postgres -d crowrules_owner_admin_test -v ON_ERROR_STOP=1 < supabase/tests/fixtures/crtv_owner_admin_schema_baseline.sql
+      - name: Apply Owner/Admin governance migration
+        run: docker exec -i crowrules-owner-admin-pgtap psql -X -U postgres -d crowrules_owner_admin_test -v ON_ERROR_STOP=1 < supabase/migrations/20261226210000_crtv_owner_admin_governance_boundary.sql
+      - name: Apply administrator RPC authorization migration
+        run: docker exec -i crowrules-owner-admin-pgtap psql -X -U postgres -d crowrules_owner_admin_test -v ON_ERROR_STOP=1 < supabase/migrations/20261226220000_crtv_admin_rpc_authorization_hardening.sql
+      - name: Run Owner/Admin pgTAP suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          tap_output="$RUNNER_TEMP/crtv-owner-admin.tap"
+          docker exec crowrules-owner-admin-pgtap psql -X -U postgres -d crowrules_owner_admin_test -v ON_ERROR_STOP=1 -f /workspace/supabase/tests/crtv_owner_admin_boundary_test.sql | tee "$tap_output"
+          if grep -qE '^[[:space:]]*not ok ' "$tap_output"; then
+            echo "pgTAP reported one or more failed assertions."
+            exit 1
+          fi
+          grep -qF '1..20' "$tap_output"
+      - name: Stop disposable database
+        if: always()
+        run: docker rm -f crowrules-owner-admin-pgtap || true
