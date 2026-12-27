@@ -12,7 +12,7 @@ const token = () => {
 const sha256 = async (value:string) => hex(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))));
 type Env = {get(name:string):string|undefined};
 type Client = {rpc(name:string,args:Record<string,unknown>):Promise<{data:unknown,error:unknown}>};
-type Factory = (url:string,key:string,options?:unknown)=>Client;
+type Factory = (url:string,key:string,options?:any)=>Client;
 
 export function createViewerSessionHandler(createClient:Factory, env:Env) {
   return async (req:Request):Promise<Response> => {
