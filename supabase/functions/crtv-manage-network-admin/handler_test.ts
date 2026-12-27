@@ -86,7 +86,7 @@ Deno.test("grants and revokes admin while preserving other metadata", async () =
   const revoke = setup({ target: { id: TARGET, app_metadata: { role: "network_admin", keep: "yes" } } });
   const revoked = await revoke.handler(request(payload("revoke_admin"), { Authorization: "Bearer test" }));
   assertEquals(revoked.status, 200);
-  assertEquals(revoke.state.target.app_metadata, { keep: "yes" });
+  assertEquals(revoke.state.target.app_metadata, { role: null, keep: "yes" });
 });
 Deno.test("records missing targets and Auth Admin failures", async () => {
   const missing = setup({ target: null, targetError: new Error("not found") });
