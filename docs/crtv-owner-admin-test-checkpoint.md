@@ -64,12 +64,29 @@ Workflow: https://github.com/crowrulesentertainment-oss/crowrulestv/actions/runs
 - The 16-client / 4-thread / 10-second pgbench run processed **23,240 transactions with zero failures**. Reconciliation reported **zero differences**, 32 source ballots and aggregate sum 32, and zero negative aggregate rows.
 - The database is disposable and destroyed after the run.
 
+## Mission Control real Auth browser login — Owner/Admin/Member passed
+
+Workflow: https://github.com/crowrulesentertainment-oss/crowrules-tv/actions/runs/52061975216
+
+- The actual checked-out `admin/index.html` and Mission Control JavaScript were served locally and exercised in headless Chromium.
+- Separate real local GoTrue users signed in through the page's email/password form.
+- Owner saw the dashboard, Owner role label, governance section, and recent governance audit.
+- Admin saw the dashboard and Admin role label, the Admin governance explanation, and not the Owner-only governance section.
+- Member authenticated but was denied dashboard access and returned to the login panel.
+- The real Auth grant/revoke integration and both persisted audit records also passed in the same disposable Supabase run.
+- Disposable Auth users and the local Supabase stack were cleaned up.
+
+The browser test was subsequently extended to include a Collaborator account and an unauthenticated Public visitor. Those two additional cases are queued in the next CI run and are not yet claimed as passed.
+
+## Isolated Supabase security-advisor review — queued
+
+The validation workflow now runs `supabase db advisors --type security --level info` against the disposable local Supabase stack after the Mission Control browser tests. Supabase CLI documents that `db advisors` inspects the local database by default; this job does not link a hosted project or pass a remote target. The output will be reviewed as a focused check of the governance migration/test fixture, not as a substitute for the separate hosted shared-project baseline review.
+
 ## Remaining release gates
 
-1. Exercise the Edge Function against an isolated Supabase Auth + database environment, including real Auth Admin updates and audit persistence.
-2. Automate the complete Mission Control browser login/dashboard workflow using separate seeded Owner, Admin, Member, Collaborator, and Public sessions.
-3. Run Supabase security advisors after an approved isolated Supabase deployment.
-4. Review public viewer-session close behavior and last-owner-safe ownership transfer/recovery.
-5. Compare the final migration with the live catalog before production approval.
+1. Complete Collaborator and Public Mission Control browser denial tests.
+2. Review the isolated local security-advisor findings and classify each as branch-introduced, fixture-related, or pre-existing platform behavior.
+3. Review public viewer-session close behavior and last-owner-safe ownership transfer/recovery.
+4. Compare the final migration with the live catalog before production approval.
 
 PR #1 remains draft and unmerged. No production SQL migration, view replacement, Auth role change, Edge Function deployment, or hosted write has occurred.
