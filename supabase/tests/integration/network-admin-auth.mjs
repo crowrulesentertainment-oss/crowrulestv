@@ -84,7 +84,10 @@ try {
   const revoked = await invoke(ownerToken, "revoke_admin", target.id);
   assert.equal(revoked.status, 200, `revoke failed: ${revoked.status} ${JSON.stringify(revoked.data)}`);
   const afterRevoke = await readUser(target.id);
-  assert.equal(afterRevoke.app_metadata.role, null);
+  assert.ok(
+    !afterRevoke.app_metadata?.role,
+    "revoke must remove the trusted network_admin role from Auth app_metadata",
+  );
   assert.equal(afterRevoke.user_metadata.test_identity, true);
 
   const audit = await request(
