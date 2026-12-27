@@ -57,16 +57,16 @@ async function loginAs(browser, email, role) {
   await page.locator("#password").fill(password);
   await page.locator("#login-btn").click();
 
-  if (role === "member") {
+  if (role === "member" || role === "collaborator") {
     await page.waitForFunction(() => {
       const login = document.querySelector("#login-panel");
       const notice = document.querySelector("#notice");
       return login && !login.classList.contains("hidden") && notice?.textContent.includes("Access denied");
     });
     assert.equal(await page.locator("#dashboard").evaluate(el => !el.classList.contains("hidden")), false,
-      "Member must not enter the Mission Control dashboard");
+      role + " must not enter the Mission Control dashboard");
     await context.close();
-    console.log("PASS: Member can authenticate but is denied Mission Control dashboard access.");
+    console.log("PASS: " + role + " can authenticate but is denied Mission Control dashboard access.");
     return;
   }
 
@@ -89,6 +89,32 @@ async function loginAs(browser, email, role) {
   console.log("PASS: " + expected + " sees the correct Mission Control dashboard and governance controls.");
 }
 
+
+async function verifyPublicDenial(browser) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.route("**/assets/js/supabase-config.js*", route => route.fulfill({
+    status: 200,
+    contentType: "application/javascript",
+    body: "window.CR_SUPABASE_CONFIG = " + JSON.stringify({ url: api, anonKey: anon }) + ";"
+      + "window.crtvGetSupabaseClient = function(){ if(window.crtvSupabaseClient)return window.crtvSupabaseClient;"
+      + "window.crtvSupabaseClient=window.supabase.createClient(window.CR_SUPABASE_CONFIG.url,window.CR_SUPABASE_CONFIG.anonKey);"
+      + "return window.crtvSupabaseClient; };",
+  }));
+  await page.goto(base, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => document.querySelector("#config-note")?.textContent.includes("Project configured"));
+  await page.waitForFunction(() => {
+    const login = document.querySelector("#login-panel");
+    return login && !login.classList.contains("hidden");
+  });
+  assert.equal(await page.locator("#dashboard").evaluate(el => !el.classList.contains("hidden")), false,
+    "Public visitor must not see the Mission Control dashboard");
+  assert.equal(await page.locator("#login-panel").evaluate(el => !el.classList.contains("hidden")), true,
+    "Public visitor must remain at the login panel");
+  await context.close();
+  console.log("PASS: Public visitor remains unauthenticated and is denied dashboard access.");
+}
+
 const tag = "crtv-mc-browser-" + Date.now();
 const users = [];
 const browser = await chromium.launch({ headless: true });
@@ -99,11 +125,15 @@ try {
   users.push(admin.id);
   const member = await createUser(tag + "-member@example.test", null);
   users.push(member.id);
+  const collaborator = await createUser(tag + "-collaborator@example.test", "collaborator");
+  users.push(collaborator.id);
 
   await loginAs(browser, owner.email, "network_owner");
   await loginAs(browser, admin.email, "network_admin");
   await loginAs(browser, member.email, "member");
-  console.log("Mission Control browser login matrix passed: Owner, Admin, Member.");
+  await loginAs(browser, collaborator.email, "collaborator");
+  await verifyPublicDenial(browser);
+  console.log("Mission Control browser login matrix passed: Owner, Admin, Member, Collaborator, Public.");
 } finally {
   await browser.close();
   for (const id of users) {
