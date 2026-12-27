@@ -110,10 +110,10 @@ drop policy if exists "Public can start and heartbeat viewer sessions" on public
 drop policy if exists "Public can record viewer heartbeats" on public.crtv_viewer_heartbeats;
 revoke insert, update, delete, truncate on public.crtv_viewer_sessions from public, anon, authenticated;
 revoke insert, update, delete, truncate on public.crtv_viewer_heartbeats from public, anon, authenticated;
-do $ begin
+do $revoke_legacy$ begin
   if pg_catalog.to_regprocedure('public.crtv_public_close_viewer_session(uuid,text)') is not null then
     execute 'revoke all on function public.crtv_public_close_viewer_session(uuid,text) from public, anon, authenticated';
   end if;
-end $;
+end $revoke_legacy$;
 
 commit;
