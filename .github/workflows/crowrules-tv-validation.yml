@@ -216,11 +216,21 @@ jobs:
           cat "$RUNNER_TEMP/crtv-mission-control-http.log"
           exit 1
 
-      - name: Verify real Mission Control Owner, Admin and Member sign-in
+      - name: Verify real Mission Control Owner, Admin, Member, Collaborator and Public access
         env:
           MISSION_CONTROL_URL: http://127.0.0.1:4173/admin/index.html
         working-directory: supabase/tests/browser
         run: node mission-control-login.mjs
+
+
+      - name: Run isolated local Supabase security advisors
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEST_ROOT="$(cat "$RUNNER_TEMP/crtv-supabase-workdir")"
+          cd "$TEST_ROOT"
+          echo "Running security advisors against the disposable local Supabase database only."
+          supabase db advisors --type security --level info
 
       - name: Destroy disposable Supabase environment
         if: always()
