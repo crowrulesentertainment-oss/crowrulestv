@@ -97,4 +97,3 @@ returns trigger language plpgsql as $$ begin return new; end $$;
 create or replace function public.crtv_join_free_membership()
 returns jsonb language sql as $$ select '{}'::jsonb $$;
 
-create extension pgtap;
