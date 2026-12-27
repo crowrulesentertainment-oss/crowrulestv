@@ -1,0 +1,114 @@
+name: CrowRules TV real Supabase Auth and Edge Function integration
+
+on:
+  pull_request:
+    paths:
+      - "supabase/functions/crtv-manage-network-admin/**"
+      - "supabase/migrations/20261226210000_crtv_owner_admin_governance_boundary.sql"
+      - "supabase/tests/integration/**"
+      - ".github/workflows/crowrules-tv-auth-edge-integration.yml"
+  push:
+    branches: [main]
+    paths:
+      - "supabase/functions/crtv-manage-network-admin/**"
+      - "supabase/migrations/20261226210000_crtv_owner_admin_governance_boundary.sql"
+      - "supabase/tests/integration/**"
+      - ".github/workflows/crowrules-tv-auth-edge-integration.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  real-auth-edge-integration:
+    name: Local Supabase Auth + Edge Function + Postgres audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+
+      - name: Set up Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: 2.81.3
+
+      - name: Create isolated Supabase project fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEST_ROOT="$RUNNER_TEMP/crtv-supabase-auth-integration"
+          mkdir -p "$TEST_ROOT/supabase/migrations" "$TEST_ROOT/supabase/functions"
+          cp supabase/migrations/20261226210000_crtv_owner_admin_governance_boundary.sql "$TEST_ROOT/supabase/migrations/"
+          cp -R supabase/functions/crtv-manage-network-admin "$TEST_ROOT/supabase/functions/"
+          cd "$TEST_ROOT"
+          supabase init
+          echo "$TEST_ROOT" > "$RUNNER_TEMP/crtv-supabase-workdir"
+
+      - name: Start disposable Supabase stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEST_ROOT="$(cat "$RUNNER_TEMP/crtv-supabase-workdir")"
+          cd "$TEST_ROOT"
+          supabase start -x studio,postgres-meta,storage-api,imgproxy,realtime,logflare,vector,supavisor,mailpit
+          supabase status -o env > "$RUNNER_TEMP/crtv-supabase-status.env"
+          cat "$RUNNER_TEMP/crtv-supabase-status.env" | sed -E 's/(KEY|SECRET|PASSWORD)=.*/\1=[REDACTED]/'
+          {
+            grep -E '^(API_URL|ANON_KEY|SERVICE_ROLE_KEY)=' "$RUNNER_TEMP/crtv-supabase-status.env" |
+              sed 's/^API_URL=/API_URL=/' |
+              sed 's/^ANON_KEY=/ANON_KEY=/' |
+              sed 's/^SERVICE_ROLE_KEY=/SERVICE_ROLE_KEY=/'
+          } >> "$GITHUB_ENV"
+
+      - name: Apply exact governance migration to disposable database
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEST_ROOT="$(cat "$RUNNER_TEMP/crtv-supabase-workdir")"
+          cd "$TEST_ROOT"
+          DB_URL="$(grep '^DB_URL=' "$RUNNER_TEMP/crtv-supabase-status.env" | cut -d= -f2- | tr -d '"')"
+          test -n "$DB_URL"
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226210000_crtv_owner_admin_governance_boundary.sql
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -c "select to_regclass('public.crtv_network_governance_audit') as audit_table, to_regclass('auth.users') as auth_users;"
+
+      - name: Start real Edge Function runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEST_ROOT="$(cat "$RUNNER_TEMP/crtv-supabase-workdir")"
+          mkdir -p "$RUNNER_TEMP/crtv-edge-env"
+          {
+            echo 'SUPABASE_URL=http://kong:8000'
+            grep -E '^(ANON_KEY|SERVICE_ROLE_KEY)=' "$RUNNER_TEMP/crtv-supabase-status.env" |
+              sed 's/^ANON_KEY=/SUPABASE_ANON_KEY=/' |
+              sed 's/^SERVICE_ROLE_KEY=/SUPABASE_SERVICE_ROLE_KEY=/'
+          } > "$RUNNER_TEMP/crtv-edge-env/.env"
+          cd "$TEST_ROOT"
+          nohup supabase functions serve crtv-manage-network-admin --env-file "$RUNNER_TEMP/crtv-edge-env/.env" --no-verify-jwt > "$RUNNER_TEMP/crtv-edge-runtime.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/crtv-edge-runtime.pid"
+          for attempt in $(seq 1 60); do
+            if curl --silent http://127.0.0.1:54321/functions/v1/crtv-manage-network-admin -o /dev/null; then
+              echo "Edge Function gateway is responding."
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/crtv-edge-runtime.log"
+          exit 1
+
+      - name: Test real Auth grants, revocations, and audit persistence
+        run: node supabase/tests/integration/network-admin-auth.mjs
+
+      - name: Destroy disposable Supabase environment
+        if: always()
+        shell: bash
+        run: |
+          TEST_ROOT="$(cat "$RUNNER_TEMP/crtv-supabase-workdir" 2>/dev/null || true)"
+          if [ -n "$TEST_ROOT" ] && [ -d "$TEST_ROOT" ]; then
+            cd "$TEST_ROOT"
+            supabase stop --no-backup || true
+          fi
+          if [ -f "$RUNNER_TEMP/crtv-edge-runtime.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/crtv-edge-runtime.pid")" 2>/dev/null || true
+          fi
