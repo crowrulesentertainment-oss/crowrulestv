@@ -64,29 +64,40 @@ Workflow: https://github.com/crowrulesentertainment-oss/crowrulestv/actions/runs
 - The 16-client / 4-thread / 10-second pgbench run processed **23,240 transactions with zero failures**. Reconciliation reported **zero differences**, 32 source ballots and aggregate sum 32, and zero negative aggregate rows.
 - The database is disposable and destroyed after the run.
 
-## Mission Control real Auth browser login — Owner/Admin/Member passed
+## Mission Control real Auth browser login — all five states passed
 
-Workflow: https://github.com/crowrulesentertainment-oss/crowrules-tv/actions/runs/52061975216
+Workflow: https://github.com/crowrulesentertainment-oss/crowrulestv/actions/runs/52062294426
 
 - The actual checked-out `admin/index.html` and Mission Control JavaScript were served locally and exercised in headless Chromium.
 - Separate real local GoTrue users signed in through the page's email/password form.
 - Owner saw the dashboard, Owner role label, governance section, and recent governance audit.
 - Admin saw the dashboard and Admin role label, the Admin governance explanation, and not the Owner-only governance section.
-- Member authenticated but was denied dashboard access and returned to the login panel.
+- Member and Collaborator authenticated but were denied dashboard access and returned to the login panel.
+- Public visitor remained unauthenticated at the login panel with dashboard hidden.
 - The real Auth grant/revoke integration and both persisted audit records also passed in the same disposable Supabase run.
 - Disposable Auth users and the local Supabase stack were cleaned up.
 
-The browser test was subsequently extended to include a Collaborator account and an unauthenticated Public visitor. Those two additional cases are queued in the next CI run and are not yet claimed as passed.
+All five cases passed in the same completed workflow.
 
-## Isolated Supabase security-advisor review — queued
+## Isolated Supabase security-advisor review — passed
 
-The validation workflow now runs `supabase db advisors --type security --level info` against the disposable local Supabase stack after the Mission Control browser tests. Supabase CLI documents that `db advisors` inspects the local database by default; this job does not link a hosted project or pass a remote target. The output will be reviewed as a focused check of the governance migration/test fixture, not as a substitute for the separate hosted shared-project baseline review.
+Workflow: https://github.com/crowrulesentertainment-oss/crowrulestv/actions/runs/52062294426
+
+The validation workflow ran `supabase db advisors --type security --level info` against the disposable local Supabase stack after the Mission Control browser tests. The command returned **No issues found**. This is a clean result for the branch's isolated fixture only; it does not replace the separate hosted shared-project review.
+
+## Viewer telemetry and Owner continuity review — follow-up required
+
+Read-only review: `docs/crtv-viewer-telemetry-ownership-review.md`.
+
+- The hosted public close-session SECURITY DEFINER RPC accepts a session UUID and channel ID without proof of session ownership.
+- Anonymous clients can insert session and heartbeat rows with client-generated identifiers and timestamps inside the allowed window; fabricated session/heartbeat pairs can potentially inflate public current-viewer counts.
+- The current Owner appointment endpoint prevents self-targeting and refuses to modify an existing Owner account. A read-only aggregate found one trusted network Owner and no additional network Admin accounts at review time.
+- There is no in-app Owner transfer/recovery workflow. An out-of-band Supabase organization/project-owner recovery procedure must be documented and tested before release.
 
 ## Remaining release gates
 
-1. Complete Collaborator and Public Mission Control browser denial tests.
-2. Review the isolated local security-advisor findings and classify each as branch-introduced, fixture-related, or pre-existing platform behavior.
-3. Review public viewer-session close behavior and last-owner-safe ownership transfer/recovery.
-4. Compare the final migration with the live catalog before production approval.
+1. Design and test server-issued viewer-session credentials, heartbeat/close ownership checks, and rate limiting in a separate isolated change.
+2. Document and test the authorized out-of-band recovery path for the sole Network Owner.
+3. Compare the final migrations with the live catalog before production approval.
 
 PR #1 remains draft and unmerged. No production SQL migration, view replacement, Auth role change, Edge Function deployment, or hosted write has occurred.
