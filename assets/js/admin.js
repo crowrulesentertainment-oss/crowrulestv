@@ -10,8 +10,48 @@ const visualDayKey=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),St
 let visualScheduleDate=visualDayKey(new Date());
 let visualSchedulePrograms=[];
 
-const allowed=user=>["network_admin","network_owner"].includes(user?.app_metadata?.role);
+const currentNetworkRole=user=>user?.app_metadata?.role==="network_owner"?"network_owner":user?.app_metadata?.role==="network_admin"?"network_admin":null;
+const allowed=user=>Boolean(currentNetworkRole(user));
 const showDashboard=on=>{$("#login-panel").classList.toggle("hidden",on);$("#dashboard").classList.toggle("hidden",!on);};
+function renderNetworkAuthority(user){
+ const role=currentNetworkRole(user),owner=role==="network_owner";
+ const roleName=$("#crtv-role-name"),roleBanner=$("#crtv-role-banner"),governance=$("#crtv-governance-section"),note=$("#crtv-governance-note"),adminNote=$("#crtv-admin-governance-note");
+ if(roleName)roleName.textContent=owner?"NETWORK OWNER":"NETWORK ADMINISTRATOR";
+ if(roleBanner)roleBanner.dataset.role=role||"unknown";
+ if(governance)governance.classList.toggle("hidden",!owner);
+ if(adminNote)adminNote.classList.toggle("hidden",owner);
+ if(note)note.textContent=owner
+  ?"Owner-only governance records are visible below. Administrator appointment, removal and ownership transfer remain disabled until the trusted server-side workflow is deployed."
+  :"Network governance is owner-controlled. Your administrator access to normal channel, programming, creator, community and broadcast operations remains unchanged.";
+}
+async function manageNetworkAdmin(e){
+ e.preventDefault();
+ const message=$("#crtv-governance-action-message"),button=$("#crtv-admin-role-submit");
+ const target=$("#crtv-admin-target-id").value.trim(),action=$("#crtv-admin-role-action").value;
+ if(!target){message.textContent="Enter the target user's Supabase Auth UUID.";return;}
+ button.disabled=true;message.textContent="Applying owner-authorized role change…";
+ try{
+  const {data,error}=await client.functions.invoke("crtv-manage-network-admin",{body:{action,target_user_id:target}});
+  if(error)throw error;
+  if(!data?.ok)throw new Error(data?.error||"Role change did not complete.");
+  message.textContent=data.message+" User: "+data.target_user_id;
+  $("#crtv-admin-role-form").reset();
+  await loadOwnerGovernance();
+ }catch(error){message.textContent=error.message||"Role management request failed.";}
+ finally{button.disabled=false;}
+}
+async function loadOwnerGovernance(){
+ const host=$("#crtv-governance-list");if(!host)return;
+ host.innerHTML='<p class="muted">Loading owner-only governance records…</p>';
+ const [settings,audit]=await Promise.all([
+  client.from("crtv_network_governance").select("setting_key,setting_value,description,updated_at").order("setting_key"),
+  client.from("crtv_network_governance_audit").select("id,action,outcome,created_at,actor_user_id,target_user_id").order("created_at",{ascending:false}).limit(25)
+ ]);
+ if(settings.error||audit.error){host.innerHTML='<p class="message error">Owner governance data is not available yet. Apply the owner governance migration in an isolated database first. '+esc(settings.error?.message||audit.error?.message)+'</p>';return;}
+ const settingRows=(settings.data||[]).map(row=>'<article class="crtv-governance-row"><b>'+esc(row.setting_key)+'</b><span>'+esc(JSON.stringify(row.setting_value))+'</span><small>'+esc(row.description||"No description")+'</small></article>').join("");
+ const auditRows=(audit.data||[]).map(row=>'<article class="crtv-governance-row"><b>'+esc(row.action)+' · '+esc(row.outcome)+'</b><span>'+esc(new Date(row.created_at).toLocaleString())+'</span><small>Actor: '+esc(row.actor_user_id||"system")+' · Target: '+esc(row.target_user_id||"—")+'</small></article>').join("");
+ host.innerHTML='<h3>Protected governance settings</h3>'+(settingRows||'<p class="muted">No governance settings have been configured.</p>')+'<h3>Recent governance audit</h3>'+(auditRows||'<p class="muted">No governance events recorded.</p>');
+}
 
 async function loadYouTubeAccounts(){
  const {data,error}=await client.from("crtv_youtube_accounts").select("id,name,channel_url,is_active").order("name");
@@ -821,7 +861,8 @@ function nhBind(){
 
 async function enter(user){
  if(!allowed(user)){if(broadcastRefreshTimer){clearInterval(broadcastRefreshTimer);broadcastRefreshTimer=null;}await client.auth.signOut();showDashboard(false);notice("Access denied. This account is not assigned a network_admin or network_owner app_metadata role.","error");return;}
- showDashboard(true);startAudienceRealtime();nhBind();notice("Authenticated as "+user.email+".","ok");
+ showDashboard(true);renderNetworkAuthority(user);startAudienceRealtime();nhBind();notice("Authenticated as "+user.email+".","ok");
+ if(currentNetworkRole(user)==="network_owner")await loadOwnerGovernance();
  try{await nhRefreshAll();await loadYouTubeAccounts();await loadYouTubeAccounts();await loadChannels();await loadHeroBanners();await loadPrograms();await loadPlayout();await loadBroadcastStatus();await loadAnalytics();await loadPerformance();await loadTvMembers();await loadTvMembers();await loadPlaylistSubmissions();}catch(e){notice("Database setup required: "+e.message+". Apply supabase/schema.sql plus both CrowRules TV 3.0 migrations, then check Data API access.","error");}
  if(broadcastRefreshTimer)clearInterval(broadcastRefreshTimer);
  broadcastRefreshTimer=setInterval(async()=>{if(broadcastRefreshBusy||!client)return;broadcastRefreshBusy=true;try{await loadBroadcastStatus();await loadAnalytics();await loadPerformance();}catch(e){console.warn("Mission Control refresh failed:",e.message);}finally{broadcastRefreshBusy=false;}},15000);
@@ -1059,6 +1100,8 @@ async function init(){
  $("#hero-banner-image-file")?.addEventListener("change",handleHeroBannerImageUpload);
  $("#channels-list")?.addEventListener("change",handleChannelAssetUpload);
  $("#hero-banner-reset")?.addEventListener("click",resetHeroBannerForm);
+ $("#crtv-governance-refresh")?.addEventListener("click",loadOwnerGovernance);
+ $("#crtv-admin-role-form")?.addEventListener("submit",manageNetworkAdmin);
  $("#reload-btn").addEventListener("click",async()=>{try{await loadChannels();await loadHeroBanners();await loadPrograms();await loadPlayout();await loadBroadcastStatus();notice("Network data refreshed.","ok");}catch(e){notice(e.message,"error");}});
  $("#logout-btn").addEventListener("click",async()=>{await client.auth.signOut();showDashboard(false);notice("Signed out.","ok");});
 

@@ -15,6 +15,8 @@ on:
       - "crowrules-plus-engine/**"
       - "render.yaml"
       - "supabase/migrations/**"
+      - "supabase/functions/**"
+      - "supabase/tests/integration/**"
       - ".github/workflows/crowrules-tv-validation.yml"
   pull_request:
     paths:
@@ -26,6 +28,8 @@ on:
       - "crowrules-plus-engine/**"
       - "render.yaml"
       - "supabase/migrations/**"
+      - "supabase/functions/**"
+      - "supabase/tests/**"
       - ".github/workflows/crowrules-tv-validation.yml"
 
 jobs:
@@ -90,6 +94,153 @@ jobs:
           }
           console.log("Validated local assets in " + htmlFiles.length + " HTML files.");
           NODE
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Run isolated network-admin Edge Function tests
+        run: deno test supabase/functions/crtv-manage-network-admin/handler_test.ts
+      - name: Type-check Supabase Edge Functions
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' file; do
+            echo "Checking $file"
+            deno check "$file"
+          done < <(find supabase/functions -type f -name '*.ts' -print0)
       - name: Validate worker package manifests
         run: |
           node -e "for (const p of ['broadcast-worker/package.json','crowrules-plus-engine/package.json']) { JSON.parse(require('fs').readFileSync(p,'utf8')); console.log(p + ' is valid JSON'); }"
+
+  real-auth-edge-integration:
+    name: Local Supabase Auth + Edge Function + Postgres audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+
+      - name: Set up Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: 2.81.3
+
+      - name: Create isolated Supabase project fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEST_ROOT="$RUNNER_TEMP/crtv-supabase-auth-integration"
+          mkdir -p "$TEST_ROOT/supabase/migrations" "$TEST_ROOT/supabase/functions"
+          cp supabase/migrations/20261226210000_crtv_owner_admin_governance_boundary.sql "$TEST_ROOT/supabase/migrations/"
+          cp -R supabase/functions/crtv-manage-network-admin "$TEST_ROOT/supabase/functions/"
+          cd "$TEST_ROOT"
+          supabase init --force
+          echo "$TEST_ROOT" > "$RUNNER_TEMP/crtv-supabase-workdir"
+
+      - name: Start disposable Supabase stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEST_ROOT="$(cat "$RUNNER_TEMP/crtv-supabase-workdir")"
+          cd "$TEST_ROOT"
+          supabase start -x studio,postgres-meta,storage-api,imgproxy,realtime,logflare,vector,supavisor,mailpit
+          supabase status -o env > "$RUNNER_TEMP/crtv-supabase-status.env"
+          set -a
+          source "$RUNNER_TEMP/crtv-supabase-status.env"
+          set +a
+          printf 'API_URL=%s\nANON_KEY=%s\nSERVICE_ROLE_KEY=%s\n' "$API_URL" "$ANON_KEY" "$SERVICE_ROLE_KEY" >> "$GITHUB_ENV"
+          echo "Local Supabase API: $API_URL"
+          echo "Local credentials loaded into this ephemeral workflow job."
+
+      - name: Apply governance migration to disposable Auth database
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEST_ROOT="$(cat "$RUNNER_TEMP/crtv-supabase-workdir")"
+          cd "$TEST_ROOT"
+          set -a
+          source "$RUNNER_TEMP/crtv-supabase-status.env"
+          set +a
+          supabase db reset --local
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -c "select to_regclass('public.crtv_network_governance_audit') as audit_table, to_regclass('auth.users') as auth_users;"
+
+      - name: Start actual Edge Function runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEST_ROOT="$(cat "$RUNNER_TEMP/crtv-supabase-workdir")"
+          mkdir -p "$RUNNER_TEMP/crtv-edge-env"
+          set -a
+          source "$RUNNER_TEMP/crtv-supabase-status.env"
+          set +a
+          {
+            echo 'SUPABASE_URL=http://kong:8000'
+            echo "SUPABASE_ANON_KEY=$ANON_KEY"
+            echo "SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
+          } > "$RUNNER_TEMP/crtv-edge-env/.env"
+          cd "$TEST_ROOT"
+          nohup supabase functions serve crtv-manage-network-admin --env-file "$RUNNER_TEMP/crtv-edge-env/.env" --no-verify-jwt > "$RUNNER_TEMP/crtv-edge-runtime.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/crtv-edge-runtime.pid"
+          for attempt in $(seq 1 60); do
+            status="$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:54321/functions/v1/crtv-manage-network-admin || true)"
+            if [ "$status" = "405" ]; then
+              echo "Edge Function is serving and rejecting unsupported GET as expected."
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/crtv-edge-runtime.log"
+          exit 1
+
+      - name: Verify real Auth grants, revocations, and audit persistence
+        run: node supabase/tests/integration/network-admin-auth.mjs
+
+      - name: Install Playwright and Chromium for Mission Control
+        working-directory: supabase/tests/browser
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install chromium
+
+      - name: Serve Mission Control from the checked-out branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m http.server 4173 --bind 127.0.0.1 > "$RUNNER_TEMP/crtv-mission-control-http.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/crtv-mission-control-http.pid"
+          for attempt in $(seq 1 20); do
+            if curl --silent --fail http://127.0.0.1:4173/admin/index.html >/dev/null; then
+              echo "Mission Control branch checkout is being served locally."
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/crtv-mission-control-http.log"
+          exit 1
+
+      - name: Verify real Mission Control Owner, Admin, Member, Collaborator and Public access
+        env:
+          MISSION_CONTROL_URL: http://127.0.0.1:4173/admin/index.html
+        working-directory: supabase/tests/browser
+        run: node mission-control-login.mjs
+
+
+      - name: Run isolated local Supabase security advisors
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEST_ROOT="$(cat "$RUNNER_TEMP/crtv-supabase-workdir")"
+          cd "$TEST_ROOT"
+          echo "Running security advisors against the disposable local Supabase database only."
+          supabase db advisors --type security --level info
+
+      - name: Destroy disposable Supabase environment
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/crtv-edge-runtime.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/crtv-edge-runtime.pid")" 2>/dev/null || true
+          fi
+          TEST_ROOT="$(cat "$RUNNER_TEMP/crtv-supabase-workdir" 2>/dev/null || true)"
+          if [ -n "$TEST_ROOT" ] && [ -d "$TEST_ROOT" ]; then
+            cd "$TEST_ROOT"
+            supabase stop --no-backup || true
+          fi
