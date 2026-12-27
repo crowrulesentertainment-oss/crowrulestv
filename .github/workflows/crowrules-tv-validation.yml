@@ -100,6 +100,8 @@ jobs:
           deno-version: v2.x
       - name: Run isolated network-admin Edge Function tests
         run: deno test supabase/functions/crtv-manage-network-admin/handler_test.ts
+      - name: Run credential-backed viewer Edge Function tests
+        run: deno test supabase/functions/crtv-viewer-session/handler_test.ts
       - name: Type-check Supabase Edge Functions
         run: |
           set -euo pipefail
@@ -110,6 +112,56 @@ jobs:
       - name: Validate worker package manifests
         run: |
           node -e "for (const p of ['broadcast-worker/package.json','crowrules-plus-engine/package.json']) { JSON.parse(require('fs').readFileSync(p,'utf8')); console.log(p + ' is valid JSON'); }"
+
+  viewer-telemetry-local-db:
+    name: Disposable Supabase viewer-session lifecycle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+      - name: Set up Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: 2.81.3
+      - name: Build isolated migration fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$RUNNER_TEMP/crtv-viewer-db"
+          mkdir -p "$ROOT/supabase/migrations"
+          cp supabase/tests/fixtures/crtv_viewer_telemetry_baseline.sql "$ROOT/supabase/migrations/20261226235900_viewer_test_baseline.sql"
+          cp supabase/migrations/20261226240000_crtv_credential_backed_viewer_sessions.sql "$ROOT/supabase/migrations/"
+          cd "$ROOT"
+          supabase init --force
+          echo "$ROOT" > "$RUNNER_TEMP/crtv-viewer-db-root"
+      - name: Start disposable Supabase
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$(cat "$RUNNER_TEMP/crtv-viewer-db-root")"
+          cd "$ROOT"
+          supabase start -x studio,postgres-meta,storage-api,imgproxy,realtime,logflare,vector,supavisor,mailpit
+          supabase status -o env > "$RUNNER_TEMP/crtv-viewer-db.env"
+      - name: Apply migration and test complete database lifecycle
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$(cat "$RUNNER_TEMP/crtv-viewer-db-root")"
+          cd "$ROOT"
+          set -a
+          source "$RUNNER_TEMP/crtv-viewer-db.env"
+          set +a
+          supabase db reset --local
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/tests/integration/crtv-viewer-telemetry-lifecycle.sql"
+      - name: Stop disposable Supabase
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/crtv-viewer-db-root" ]; then
+            cd "$(cat "$RUNNER_TEMP/crtv-viewer-db-root")"
+            supabase stop --no-backup || true
+          fi
 
   real-auth-edge-integration:
     name: Local Supabase Auth + Edge Function + Postgres audit
