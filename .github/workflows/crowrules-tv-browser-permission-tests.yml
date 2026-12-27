@@ -1,0 +1,86 @@
+name: CrowRules TV isolated browser permission matrix
+
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/tests/**"
+      - "admin/**"
+      - "assets/js/admin.js"
+      - ".github/workflows/crowrules-tv-browser-permission-tests.yml"
+      - ".github/docker/postgres-pgtap.Dockerfile"
+  push:
+    branches: [main]
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/tests/**"
+      - "admin/**"
+      - "assets/js/admin.js"
+      - ".github/workflows/crowrules-tv-browser-permission-tests.yml"
+      - ".github/docker/postgres-pgtap.Dockerfile"
+
+jobs:
+  browser-permission-matrix:
+    name: Chromium against isolated PostgREST and PostgreSQL
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+      - name: Start disposable PostgreSQL
+        run: |
+          docker run -d --name crtv-browser-db -p 5432:5432 \
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=test-only-password \
+            -e POSTGRES_DB=crowrules_browser_test postgres:16
+          for attempt in $(seq 1 30); do
+            if docker exec crtv-browser-db pg_isready -U postgres -d crowrules_browser_test; then exit 0; fi
+            sleep 2
+          done
+          docker logs crtv-browser-db
+          exit 1
+      - name: Install isolated Supabase-compatible schema
+        run: |
+          docker exec -i crtv-browser-db psql -X -U postgres -d crowrules_browser_test -v ON_ERROR_STOP=1 < supabase/tests/fixtures/crtv_owner_admin_schema_baseline.sql
+          docker exec -i crtv-browser-db psql -X -U postgres -d crowrules_browser_test -v ON_ERROR_STOP=1 < supabase/migrations/20261226210000_crtv_owner_admin_governance_boundary.sql
+          docker exec -i crtv-browser-db psql -X -U postgres -d crowrules_browser_test -v ON_ERROR_STOP=1 < supabase/migrations/20261226220000_crtv_admin_rpc_authorization_hardening.sql
+          docker exec crtv-browser-db psql -X -U postgres -d crowrules_browser_test -v ON_ERROR_STOP=1 -c "create role authenticator login password 'test-authenticator-password' noinherit; grant anon, authenticated to authenticator; grant usage on schema public to anon, authenticated;"
+      - name: Start isolated PostgREST API
+        env:
+          PGRST_JWT_SECRET: crtv-browser-test-secret-only-never-use-in-production-2026
+        run: |
+          docker run -d --name crtv-browser-api --network host \
+            -e PGRST_DB_URI=postgres://authenticator:test-authenticator-password@127.0.0.1:5432/crowrules_browser_test \
+            -e PGRST_DB_ANON_ROLE=anon \
+            -e PGRST_DB_SCHEMAS=public \
+            -e PGRST_JWT_SECRET="$PGRST_JWT_SECRET" \
+            -e PGRST_SERVER_PORT=3000 \
+            postgrest/postgrest:v12.2.3
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:3000/ >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          docker logs crtv-browser-api
+          exit 1
+      - name: Install Playwright and Chromium
+        working-directory: supabase/tests/browser
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Serve browser test origin
+        run: |
+          python3 -m http.server 4173 --directory supabase/tests/browser --bind 127.0.0.1 > "$RUNNER_TEMP/crtv-browser-origin.log" 2>&1 &
+          for attempt in $(seq 1 20); do
+            if curl --silent --fail http://127.0.0.1:4173/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/crtv-browser-origin.log"
+          exit 1
+      - name: Run real Chromium permission matrix
+        env:
+          PGRST_URL: http://127.0.0.1:3000
+          PGRST_JWT_SECRET: crtv-browser-test-secret-only-never-use-in-production-2026
+        working-directory: supabase/tests/browser
+        run: node permission-matrix.mjs
+      - name: Destroy isolated services
+        if: always()
+        run: |
+          docker rm -f crtv-browser-api crtv-browser-db || true
